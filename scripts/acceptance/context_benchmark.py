@@ -32,6 +32,10 @@ from benchmarks.report import BenchmarkReport, build_report, load_run_records
 KIND = "authenticated-context-benchmark"
 SMOKE_KIND = "authenticated-context-benchmark-smoke"
 LEGACY_UNSAFE_FIXTURE = "frontend-review"
+# Explicit allowlist: a new fixture identity requires review before execution.
+EXECUTABLE_FIXTURES = frozenset({
+    "node-small-bug", "backend-design", "concurrency-pressure", "repository-review",
+})
 LEGACY_ARCHIVED_MANIFEST = Path("benchmarks/archive/frontend-review-v1/package.json.txt")
 LEGACY_ORIGINAL_MANIFEST = "benchmarks/fixtures/frontend-review/package.json"
 LEGACY_UNSAFE_MESSAGE = (
@@ -41,9 +45,19 @@ LEGACY_UNSAFE_MESSAGE = (
 )
 
 
-def _reject_deprecated_fixture_cases(cases: Sequence[BenchmarkCase]) -> None:
-    if any(case.fixture == LEGACY_UNSAFE_FIXTURE for case in cases):
-        raise ValueError(LEGACY_UNSAFE_MESSAGE)
+def _reject_deprecated_fixture_cases(
+    cases: Sequence[BenchmarkCase], fixture_root: Path | None = None,
+) -> None:
+    for case in cases:
+        if case.fixture == LEGACY_UNSAFE_FIXTURE:
+            raise ValueError(LEGACY_UNSAFE_MESSAGE)
+        if case.fixture not in EXECUTABLE_FIXTURES or case.id != case.fixture:
+            raise ValueError("unapproved benchmark fixture identity")
+        if fixture_root is not None:
+            root = fixture_root.resolve()
+            candidate = fixture_root / case.fixture
+            if candidate.is_symlink() or candidate.resolve() != root / case.fixture:
+                raise ValueError("unapproved benchmark fixture path")
 
 
 RETRY_POLICY = (
@@ -368,7 +382,8 @@ def _verify_fixture_pins(repo_path: Path, fixture_root: Path, cases: tuple[Bench
                 cwd=str(repo_path), capture_output=True, check=False, shell=False,
             )
             if (
-                active_manifest.exists() or not archive.is_file()
+                active_manifest.exists() or active_manifest.is_symlink()
+                or not archive.is_file() or archive.is_symlink()
                 or baseline.returncode != 0
                 or archive.read_bytes().replace(b"\r\n", b"\n") != baseline.stdout
             ):
@@ -501,7 +516,7 @@ def _run_attempt(
     timeout_seconds: float,
     environment: dict[str, str],
 ) -> dict[str, Any]:
-    _reject_deprecated_fixture_cases((case,))
+    _reject_deprecated_fixture_cases((case,), fixture_root)
     hook_capture = b""
     with tempfile.TemporaryDirectory(prefix="cek-context-benchmark-") as temporary:
         work = Path(temporary)
@@ -669,7 +684,7 @@ def run_context_benchmark(
         case = next(item for item in cases if item.id == "node-small-bug")
         configuration = next(item for item in configurations if item.id == "C")
         attempts = ((case, configuration, 1),)
-    _reject_deprecated_fixture_cases(tuple(case for case, _, _ in attempts))
+    _reject_deprecated_fixture_cases(tuple(case for case, _, _ in attempts), fixture_root)
     fixture_commit = _verify_fixture_pins(repo_path, fixture_root, cases)
     env = dict(os.environ if environment is None else environment)
     codex_home = env.get("CODEX_HOME")

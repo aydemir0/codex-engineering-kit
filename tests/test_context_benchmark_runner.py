@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from contextlib import nullcontext
 from unittest.mock import patch
 from pathlib import Path
 
@@ -133,15 +134,8 @@ class ContextBenchmarkRunnerTests(unittest.TestCase):
         self.cases = load_cases(ROOT / "benchmarks" / "cases")
         self.configurations = load_configurations(ROOT / "benchmarks" / "configurations")
         self.commit = "78206e1a67800f21f059c7c699727fc3d40df9cf"
-        # Historical runner protocol tests use a fake Codex only. Keep the
-        # production guard enabled; bypass it solely within these test cases.
-        self.legacy_guard_patch = patch(
-            "scripts.acceptance.context_benchmark._reject_deprecated_fixture_cases"
-        )
-        self.legacy_guard_patch.start()
 
     def tearDown(self) -> None:
-        self.legacy_guard_patch.stop()
         self.temp.cleanup()
 
     def run_campaign(
@@ -152,27 +146,33 @@ class ContextBenchmarkRunnerTests(unittest.TestCase):
         isolated_user_profile: Path | None = None,
     ) -> dict:
         isolated_user_profile = isolated_user_profile or self.root / "isolated-user-profile"
-        return run_context_benchmark(
-            codex_command=(sys.executable, str(self.fake)),
-            repo_path=ROOT,
-            case_dir=ROOT / "benchmarks" / "cases",
-            configuration_dir=ROOT / "benchmarks" / "configurations",
-            fixture_root=ROOT / "benchmarks" / "fixtures",
-            skill_root=ROOT / "skills",
-            explorer_agent=ROOT / ".codex" / "agents" / "explorer.toml",
-            hook_manifest=ROOT / "hooks" / "hooks.json",
-            hook_dispatcher=ROOT / "hooks" / "scripts" / "hook_dispatch.py",
-            output_path=self.output,
-            raw_dir=self.raw,
-            cek_commit=self.commit,
-            campaign_id="unit-test-campaign",
-            model="test-model",
-            reasoning="medium",
-            timeout_seconds=5,
-            smoke=smoke,
-            environment=environment,
-            isolated_user_profile=isolated_user_profile,
+        # Historical full-campaign tests use a fake Codex; safe smoke tests
+        # exercise the real production guard without any override.
+        guard = nullcontext() if smoke else patch(
+            "scripts.acceptance.context_benchmark._reject_deprecated_fixture_cases"
         )
+        with guard:
+            return run_context_benchmark(
+                codex_command=(sys.executable, str(self.fake)),
+                repo_path=ROOT,
+                case_dir=ROOT / "benchmarks" / "cases",
+                configuration_dir=ROOT / "benchmarks" / "configurations",
+                fixture_root=ROOT / "benchmarks" / "fixtures",
+                skill_root=ROOT / "skills",
+                explorer_agent=ROOT / ".codex" / "agents" / "explorer.toml",
+                hook_manifest=ROOT / "hooks" / "hooks.json",
+                hook_dispatcher=ROOT / "hooks" / "scripts" / "hook_dispatch.py",
+                output_path=self.output,
+                raw_dir=self.raw,
+                cek_commit=self.commit,
+                campaign_id="unit-test-campaign",
+                model="test-model",
+                reasoning="medium",
+                timeout_seconds=5,
+                smoke=smoke,
+                environment=environment,
+                isolated_user_profile=isolated_user_profile,
+            )
 
     def test_attempt_plan_is_exact_unique_and_deterministic(self) -> None:
         attempts = planned_attempts(self.cases, self.configurations, 3)

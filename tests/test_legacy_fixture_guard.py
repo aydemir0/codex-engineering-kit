@@ -66,6 +66,35 @@ class LegacyFixtureGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "disabled for new benchmark execution"):
             _reject_deprecated_fixture_cases((renamed,))
 
+    def test_unknown_or_aliased_fixture_identities_fail_closed(self) -> None:
+        for alias in ("FRONTEND-REVIEW", "frontend-review.", "./frontend-review",
+                      "../frontend-review", "frontend-review\\", "unreviewed-fixture"):
+            with self.subTest(alias=alias):
+                case = replace(self.legacy, id=alias, fixture=alias)
+                with self.assertRaisesRegex(ValueError, "unapproved benchmark fixture identity"):
+                    _reject_deprecated_fixture_cases((case,))
+
+    def test_safe_fixture_id_cannot_be_relabelled(self) -> None:
+        safe = next(case for case in self.cases if case.fixture == "node-small-bug")
+        with self.assertRaisesRegex(ValueError, "unapproved benchmark fixture identity"):
+            _reject_deprecated_fixture_cases((replace(safe, id="renamed"),))
+
+    def test_safe_identity_cannot_resolve_to_alternate_fixture(self) -> None:
+        safe = next(case for case in self.cases if case.fixture == "node-small-bug")
+        root = self.work / "fixtures"
+        root.mkdir()
+        candidate = root / safe.fixture
+        original_resolve = Path.resolve
+
+        def resolve_alias(path: Path, *args, **kwargs):
+            if path == candidate:
+                return root / "frontend-review"
+            return original_resolve(path, *args, **kwargs)
+
+        with patch.object(Path, "resolve", resolve_alias):
+            with self.assertRaisesRegex(ValueError, "unapproved benchmark fixture path"):
+                _reject_deprecated_fixture_cases((safe,), root)
+
     def test_safe_case_is_not_blocked(self) -> None:
         safe = next(case for case in self.cases if case.fixture == "node-small-bug")
         _reject_deprecated_fixture_cases((safe,))
