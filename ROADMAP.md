@@ -1,6 +1,6 @@
 # Roadmap
 
-[v1.1.0-beta.1](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.1) is the current public pre-release. Its scope and known limitations are recorded in the [beta release notes](docs/release/v1.1-beta.1.md).
+[v1.1.0-beta.2](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2) is the next public pre-release track. Test only a published release and its exact recorded commit. Its scope and known limitations are recorded in the [beta release notes](docs/release/v1.1-beta.2.md).
 
 ## v0.1 — Engineering foundation
 

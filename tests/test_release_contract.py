@@ -207,8 +207,8 @@ class ReleaseDocumentationTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertEqual(manifest["version"], "1.1.0-beta.1")
-        self.assertIn("**Status:** v1.1.0-beta.1", readme)
+        self.assertEqual(manifest["version"], "1.1.0-beta.2")
+        self.assertIn("**Status:** v1.1.0-beta.2", readme)
         self.assertIn("docs/release/v1.0-readiness.md", readme)
         self.assertNotIn("**Status:** v0.2 alpha", readme)
         self.assertIn("v1.0 security contract", security)

@@ -2,7 +2,7 @@
 
 > Evidence-bound engineering workflows for OpenAI Codex: native plugin packaging, focused skills and subagents, lifecycle guardrails, verification, evals, state/compaction, and release contracts.
 
-**Status:** v1.1.0-beta.1 public pre-release ([GitHub Release](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.1)). CEK is an independent community project.
+**Status:** v1.1.0-beta.2 pre-release track ([GitHub Release](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2)). Use only the published release and its recorded source commit. CEK is an independent community project.
 
 Codex Engineering Kit (CEK) is an independent engineering toolkit for Codex. It turns planning, architecture, debugging, review, testing, security, performance work, and release readiness into explicit, inspectable contracts.
 
@@ -11,7 +11,7 @@ CEK is **not an official OpenAI or Anthropic project**. No endorsement is implie
 ## Try the Windows beta
 
 Start with the [user quickstart](docs/quickstart.md), [troubleshooting](docs/troubleshooting.md),
-[beta release notes](docs/release/v1.1-beta.1.md), and [external tester guide](docs/beta-tester-guide.md). The verified native configuration uses
+[beta release notes](docs/release/v1.1-beta.2.md), and [external tester guide](docs/beta-tester-guide.md). The verified native configuration uses
 Windows x64 and the complete official Codex CLI 0.155.1 package. The quickstart requires
 PowerShell 7+, Python 3.11+ and Git.
 Installation and the local integrity demo require no login. A model task requires
@@ -148,11 +148,11 @@ python scripts/cek_lifecycle.py verify --project <project-root> --codex-home <is
 
 The install command preflights the approved runtime/host pair, registers the repository-local marketplace when needed, installs the native plugin into the selected `CODEX_HOME`, verifies the cached `.codex-plugin/plugin.json`, eight plugin-native skills, and `hooks/hooks.json`, and provisions `.codex/agents/reviewer.toml` into the project. It writes two ownership manifests: `$CODEX_HOME/codex-engineering-kit.install.json` for the managed plugin and `<project>/.codex/codex-engineering-kit.install.json` for the managed reviewer.
 
-**Post-beta source only:** Managed lifecycle subprocesses have a bounded
+**Included in beta.2:** Managed lifecycle subprocesses have a bounded
 120-second default timeout, configurable using `--codex-timeout-seconds`.
 A timeout reports the precise phase, preserves existing ownership manifests
 and does not blindly roll back a possibly partial native CLI operation.
-See [timeout handling and recovery](docs/install.md#bounded-codex-lifecycle-operations-post-beta-source-only).
+See [timeout handling and recovery](docs/install.md#bounded-codex-lifecycle-operations).
 The frozen `v1.1.0-beta.1` tag does **not** contain this update.
 
 The 0.147.0/0.153.0 tables and release evidence retain their historical,

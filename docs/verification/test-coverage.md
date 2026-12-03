@@ -67,6 +67,6 @@ to match a project's virtualenv. A package `test` script returning zero
 does not prove it ran a nonzero number of individual cases. The report
 does not claim percentage or statement coverage.
 
-These changes are post-beta: the frozen published `v1.1.0-beta.1` tag does
+These changes are included in beta.2; the frozen published `v1.1.0-beta.1` tag does
 **not** receive these changes. The artifact remains bound to candidate-file
 manifest/digest checks; no model run or benchmark inference is added.

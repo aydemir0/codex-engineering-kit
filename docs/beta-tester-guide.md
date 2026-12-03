@@ -1,19 +1,19 @@
-# CEK v1.1.0-beta.1 — External tester guide
+# CEK v1.1.0-beta.2 — External tester guide
 
 This is an **exploratory public-beta usability test**, not a benchmark or a claim of general reliability. We are seeking the first **3–5 independent Windows developers** to check whether the published artifact is understandable, installable and usable.
 
 ## Fixed release and environment
 
-- **Source to test:** GitHub [`v1.1.0-beta.1` pre-release](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.1).
-- **Expected checkout commit:** `e4d9430f23af6a248ee322559c5c5a391f3e3339`.
+- **Source to test:** GitHub [`v1.1.0-beta.2` pre-release](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2). Begin only after it is published.
+- **Expected checkout commit:** the full source SHA recorded in the GitHub beta.2 release. Copy it before cloning.
 - **Supported test environment:** Windows x64, **PowerShell 7+** (`pwsh`), Python 3.11+, Git and the **complete official Codex CLI 0.155.1 Windows x64 package**. Use the SHA-256 checks in [install.md](install.md); an npm launcher or standalone binary is not an equivalent validated host.
-- **Instructions:** Follow the [current Windows quickstart](quickstart.md) while testing the **fixed beta tag**, not the moving `main` source. The tag's embedded documentation is an older snapshot and may still describe the beta as unpublished; the current `main` instructions correct that wording without modifying the tag.
+- **Instructions:** Follow the [current Windows quickstart](quickstart.md) while testing the **fixed beta tag**, not the moving `main` source. Use the instructions in that exact checkout. The old beta.1 tag remains unchanged.
 
 In a fresh PowerShell 7 session, record the version and clone the fixed release:
 
 ```powershell
 $PSVersionTable.PSVersion
-git clone --branch v1.1.0-beta.1 https://github.com/aydemir0/codex-engineering-kit.git cek-beta-test
+git clone --branch v1.1.0-beta.2 https://github.com/aydemir0/codex-engineering-kit.git cek-beta-test
 git -C cek-beta-test rev-parse HEAD
 ```
 
@@ -32,7 +32,7 @@ Record one feedback entry per developer/test, including negative results:
 | Field | Example/expectation |
 | --- | --- |
 | Tester ID | Nonidentifying alias, e.g. T01 |
-| Source identity | `v1.1.0-beta.1` and the exact resolved commit |
+| Source identity | `v1.1.0-beta.2` and the exact resolved commit |
 | Environment | Windows build/architecture, `$PSVersionTable.PSVersion`, Python version, full Codex CLI version |
 | Selected track | A only / A + optional B |
 | Start/end | Local clock timestamps for **time-to-first-success**; if blocked, report time-to-blocker |
@@ -42,12 +42,12 @@ Record one feedback entry per developer/test, including negative results:
 | Follow-up | Would you use CEK for another task? Why/why not? |
 | Issue link | GitHub issue URL if the problem can be reported safely |
 
-Use the existing [GitHub bug report form](https://github.com/aydemir0/codex-engineering-kit/issues/new/choose) when a reproducible failure occurs. Report documentation confusion too, without inventing an error code.
+Use the [external beta feedback template](https://github.com/aydemir0/codex-engineering-kit/issues/new?template=beta_feedback.md) for every outcome, including blocked or successful attempts. Use the bug report form for a separate reproducible defect. Report documentation confusion too, without inventing an error code.
 
 **Privacy:** Never attach `auth.json`, `CODEX_HOME` archives, credentials, environment-variable dumps, private project paths, raw model transcripts, or unredacted session logs. Prefer a minimal synthetic reproduction and sanitized error text. If you suspect a security vulnerability, follow [SECURITY.md](../SECURITY.md) rather than posting exploit details publicly.
 
 ## Existing observed evidence and limits
 
-On 18 November 2026, the operator ran one successful authenticated model task on **this exact beta tag**, following an earlier single-task success on a different package/commit. The [sanitized published-tag smoke summary](research/evidence/cek-beta-smoke-20261118.md) explains what passed and what remains unverified. Its local authenticated raw evidence is not public.
+On 18 November 2026, the operator ran one successful authenticated model task on **the earlier beta.1 tag, not beta.2**, following an earlier single-task success on a different package/commit. The [sanitized published-tag smoke summary](research/evidence/cek-beta-smoke-20261118.md) explains what passed and what remains unverified. Its local authenticated raw evidence is not public.
 
 This first 3–5 tester sample is **qualitative discovery**. Do not publish a task-success percentage, comparative advantage or statistical reliability estimate from it. We are looking for reproducible adoption friction, not a favorable score.
