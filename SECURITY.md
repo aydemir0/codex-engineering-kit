@@ -5,9 +5,7 @@ Codex Engineering Kit modifies local Codex/plugin or skill state, can execute bo
 ## Supported versions
 
 Security fixes target the latest release and the current `main` branch.
-[v1.1.0-beta.1](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.1)
-is a public pre-release. Its security evidence applies to the documented
-configuration and checks in the [beta release notes](docs/release/v1.1-beta.1.md).
+[v1.1.0-beta.2](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2) is the recommended pre-release track once published. Its security evidence applies to the documented configuration and checks in the [beta release notes](docs/release/v1.1-beta.2.md). The older beta.1 tag is unchanged and does not contain the benchmark retirement.
 
 ## Reporting a vulnerability
 
@@ -146,9 +144,7 @@ fixture tree and archived as plain text at
 verified against the historical Git blob, while `app/page.tsx` and all
 frozen evidence remain unchanged. A CEK runner fail-closed guard rejects new
 execution of this legacy fixture. Direct manual restoration or installation
-outside the runner is not a supported activity. GitHub Dependabot alert counts
-must be rechecked after GitHub processes the changed manifest surface; do not
-assume that previous advisories have automatically disappeared.
+outside the runner is not a supported activity. On 3 December 2026, after the remediation PRs were merged, the authenticated GitHub Dependabot API reported 41 fixed and zero open alerts on main `3ef063172674b1aaf595d48d95d59f49a49a0405`. This is a point-in-time default-branch dependency scan, not a comprehensive security audit or a guarantee about historical tags.
 
 Do not silently alter historical dependency versions without a separately
 pinned fixture identity and new protocol. Previous vulnerability alerts have

@@ -51,7 +51,7 @@ representative bug fix using `gpt-6-astra`: installed skill reads, native shell,
 RED/GREEN, a distinct native reviewer and independent candidate/artifact checks.
 See the [sanitized record](../research/evidence/cek-real-workflow-20261106.json).
 The published [v1.1.0-beta.1](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.1) pre-release updates packaging, onboarding
-and install-path preflight. Model execution on that artifact remains `NOT_RUN`.
+and install-path preflight. One later operator smoke ran on that exact beta.1 tag; see [its scoped record](../research/evidence/cek-beta-smoke-20261118.md). The [v1.1.0-beta.2](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2) release track includes the later hardening; beta.1 model evidence does not transfer to beta.2.
 
 Authenticated hook/compaction acceptance, model interruption recovery, other
 agent roles, other tasks and other OS/architecture native runtimes remain

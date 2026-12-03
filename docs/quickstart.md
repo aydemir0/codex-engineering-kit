@@ -1,10 +1,8 @@
 # Windows public beta quickstart
 
-The [v1.1.0-beta.1](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.1) pre-release uses the complete official
+The [v1.1.0-beta.2](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2) pre-release uses the complete official
 Codex CLI 0.155.1 Windows x64 package, PowerShell 7+, Python 3.11+ and Git.
-The earlier main-based task and a separate **18 November 2026 authentic smoke
-on this exact published beta tag** are distinguished in the
-[beta notes](release/v1.1-beta.1.md) and [sanitized smoke record](research/evidence/cek-beta-smoke-20261118.md).
+Historical model tasks on earlier commits, including the **18 November 2026 beta.1 smoke**, are distinct from beta.2. See [beta.2 notes](release/v1.1-beta.2.md) and the [sanitized historical smoke record](research/evidence/cek-beta-smoke-20261118.md).
 
 ## 1. Prepare the runtime and an empty profile
 
@@ -12,9 +10,7 @@ Launch a fresh PowerShell 7 session with `pwsh`. Before running any
 installation commands, check `$PSVersionTable.PSVersion` and continue only
 if the major version is 7 or higher.
 
-Clone the published beta with `git clone --branch v1.1.0-beta.1 https://github.com/aydemir0/codex-engineering-kit.git`.
-In the checkout, `git rev-parse HEAD` should print
-`e4d9430f23af6a248ee322559c5c5a391f3e3339`.
+After the [GitHub release](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2) is published, copy its full recorded source commit. Clone with `git clone --branch v1.1.0-beta.2 https://github.com/aydemir0/codex-engineering-kit.git`. In the checkout, run `git rev-parse HEAD` and compare the full SHA with the source commit recorded in the release. Stop if they differ, or if the release is unavailable.
 From its repository root, follow the exact download, archive checksum and
 Windows `tar` commands in [install.md](install.md). Keep `$CekCodex` pointing to
 that package's `bin/codex.exe`.
@@ -43,13 +39,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Installed ownership/content check failed.' }
 # Avoid a redundant, unbounded direct: & $CekCodex plugin list --json
 ```
 
-The published beta tag predates post-beta timeout hardening in `main`.
-Its managed lifecycle calls do **not** have the later bounded-timeout option.
-If a beta CLI child stalls, stop the invocation and preserve its isolated
-profile and user files for inspection. Do not retry with another profile or
-reinstall blindly.
+The historical beta.1 tag predates post-beta timeout hardening. Beta.2 includes the 120-second default per managed lifecycle CLI subprocess and `--codex-timeout-seconds`. If a CLI child stalls, preserve its isolated profile and user files; follow [timeout recovery](install.md#bounded-codex-lifecycle-operations). Do not retry with another profile or reinstall blindly.
 
-Expect CEK `1.1.0-beta.1` and eight shipped skill files. Installation,
+Expect CEK `1.1.0-beta.2` and eight shipped skill files. Installation,
 plugin enumeration and skill preview are different from actual skill execution.
 A new `CODEX_HOME` does not isolate user-global `.agents/skills`.
 

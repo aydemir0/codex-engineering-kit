@@ -297,6 +297,7 @@ class LifecycleTimeoutTests(unittest.TestCase):
             self.assertIn(phrase, install_docs)
         self.assertIn("already enumerates plugins", quickstart)
         self.assertIn("predates post-beta timeout hardening", quickstart)
+        self.assertIn("Beta.2 includes the 120-second default", quickstart)
 
     def test_timeout_kills_descendant_not_just_parent(self) -> None:
         launcher = make_disposable_cli(self.root, spawn_grandchild=True)
