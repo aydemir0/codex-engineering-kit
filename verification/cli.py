@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from verification.candidate import CandidateIntegrityError
-from verification.runner import report_record, verify_project, write_report
+from verification.runner import VerificationScopeError, report_record, verify_project, write_report
 
 SUPPORTED_MANAGERS = ("npm", "pnpm", "yarn", "bun")
 
@@ -14,6 +14,10 @@ SUPPORTED_MANAGERS = ("npm", "pnpm", "yarn", "bun")
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run Codex Engineering Kit verification.")
     parser.add_argument("--project", required=True, help="Project directory to verify.")
+    parser.add_argument(
+        "--include-project", action="append", default=[], metavar="RELATIVE_DIR",
+        help="Verify this project under --project. Repeat to check multiple independent roots.",
+    )
     parser.add_argument("--package-manager", choices=SUPPORTED_MANAGERS)
     parser.add_argument(
         "--include-input", action="append", default=[],
@@ -30,11 +34,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     try:
         report = verify_project(
             Path(args.project),
             explicit_package_manager=args.package_manager,
+            project_roots=args.include_project,
             additional_inputs=args.include_input,
         )
         if args.output:
@@ -43,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     except CandidateIntegrityError as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
+    except VerificationScopeError as exc:
+        parser.error(str(exc))
     if args.json_output:
         print(json.dumps(record, sort_keys=True, separators=(",", ":")))
     else:
