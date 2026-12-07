@@ -167,6 +167,10 @@ class CleanInstallLifecycleTests(unittest.TestCase):
             encoding="utf-8",
         )
         (self.repo / "hooks" / "hooks.json").write_text('{"hooks": {}}', encoding="utf-8")
+        for relative in ("hooks/scripts/hook_dispatch.py", "runtime/state.py"):
+            asset = self.repo / relative
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_text("# Hook runtime fixture\n", encoding="utf-8")
         (self.repo / "skills" / "example" / "SKILL.md").write_text("example", encoding="utf-8")
 
     def test_clean_install_update_uninstall_and_reinstall(self) -> None:
@@ -214,7 +218,7 @@ class CleanInstallLifecycleTests(unittest.TestCase):
         self.assertEqual(codex.calls, [["--version"]])
         self.assertEqual(target.read_text(encoding="utf-8"), "user-owned")
 
-    def test_verify_rejects_tampered_packaged_hook(self) -> None:
+    def test_verify_rejects_changed_hook_manifest_and_runtime_files(self) -> None:
         codex = FakeCodex()
         install(self.repo, self.project, self.home, codex)
         installed_path = (
@@ -225,10 +229,22 @@ class CleanInstallLifecycleTests(unittest.TestCase):
             / "codex-engineering-kit"
             / "1.0.0"
         )
-        (installed_path / "hooks" / "hooks.json").write_text("tampered", encoding="utf-8")
+        for relative in ("hooks/hooks.json", "hooks/scripts/hook_dispatch.py", "runtime/state.py"):
+            with self.subTest(asset=relative):
+                asset = installed_path / relative
+                original = asset.read_bytes()
+                asset.write_bytes(b"changed fixture")
+                with self.assertRaisesRegex(LifecycleError, "packaged plugin asset"):
+                    verify(self.repo, self.project, self.home, codex)
+                asset.write_bytes(original)
 
-        with self.assertRaisesRegex(LifecycleError, "packaged plugin asset"):
-            verify(self.repo, self.project, self.home, codex)
+    def test_install_requires_hook_runtime_before_registering_plugin(self) -> None:
+        (self.repo / "runtime" / "state.py").unlink()
+        codex = FakeCodex()
+        with self.assertRaisesRegex(LifecycleError, "runtime/state.py"):
+            install(self.repo, self.project, self.home, codex)
+        self.assertFalse(codex.plugin_installed)
+        self.assertIsNone(codex.marketplace_root)
 
     def test_documented_cli_dispatches_install(self) -> None:
         codex = FakeCodex()

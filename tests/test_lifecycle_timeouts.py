@@ -105,6 +105,10 @@ class LifecycleTimeoutTests(unittest.TestCase):
         (self.repo / "hooks" / "hooks.json").write_text(
             '{"hooks":{}}', encoding="utf-8"
         )
+        for relative in ("hooks/scripts/hook_dispatch.py", "runtime/state.py"):
+            asset = self.repo / relative
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_text("# Hook runtime fixture\n", encoding="utf-8")
         (self.repo / "skills" / "example" / "SKILL.md").write_text(
             "fixture", encoding="utf-8"
         )

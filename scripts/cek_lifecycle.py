@@ -26,7 +26,12 @@ PROJECT_ASSET = Path(".codex/agents/reviewer.toml")
 GLOBAL_STATE_NAME = "codex-engineering-kit.install.json"
 PROJECT_STATE = Path(".codex/codex-engineering-kit.install.json")
 SCHEMA_VERSION = 1
-PACKAGED_FIXED_ASSETS = (Path(".codex-plugin/plugin.json"), Path("hooks/hooks.json"))
+PACKAGED_FIXED_ASSETS = (
+    Path(".codex-plugin/plugin.json"),
+    Path("hooks/hooks.json"),
+    Path("hooks/scripts/hook_dispatch.py"),
+    Path("runtime/state.py"),
+)
 DEFAULT_CODEX_TIMEOUT_SECONDS = 120.0
 MAX_CODEX_TIMEOUT_SECONDS = 900.0
 
@@ -441,6 +446,7 @@ def install(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[st
     if _installed_plugin(run, env, name) is not None:
         raise LifecycleError("CEK plugin is already installed outside this managed lifecycle")
 
+    packaged_assets = _packaged_assets(repo)
     marketplace_owned = marketplace not in present_marketplaces
     plugin_added = False
     marketplace_added = False
@@ -473,7 +479,6 @@ def install(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[st
 
         reviewer = repo / PROJECT_ASSET
         reviewer_hash = _sha256(reviewer)
-        packaged_assets = _packaged_assets(repo)
         for asset in packaged_assets:
             _reject_link_chain(installed_path, Path(asset["path"]))
             installed_asset = installed_path / asset["path"]
@@ -572,6 +577,7 @@ def update(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str
         raise LifecycleError("managed CEK plugin is missing; uninstall cleanly before reinstalling")
     if current.get("marketplaceName") != marketplace:
         raise LifecycleError("managed plugin is registered to a different marketplace")
+    packaged_assets = _packaged_assets(repo)
     payload = _checked(
         run,
         ["plugin", "add", f"{name}@{marketplace}", "--json"],
@@ -586,7 +592,6 @@ def update(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str
     installed_path = _plugin_cache_path(codex_home, installed_value)
     reviewer = repo / PROJECT_ASSET
     reviewer_hash = _sha256(reviewer)
-    packaged_assets = _packaged_assets(repo)
     for asset in packaged_assets:
         _reject_link_chain(installed_path, Path(asset["path"]))
         installed_asset = installed_path / asset["path"]
