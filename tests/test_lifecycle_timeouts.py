@@ -16,6 +16,7 @@ from unittest.mock import patch
 from scripts.cek_lifecycle import (
     DEFAULT_CODEX_TIMEOUT_SECONDS,
     GLOBAL_STATE_NAME,
+    MAX_CODEX_OUTPUT_BYTES,
     PROJECT_ASSET,
     PROJECT_STATE,
     LifecycleError,
@@ -170,6 +171,11 @@ class LifecycleTimeoutTests(unittest.TestCase):
 
         self.assertTrue(ready.exists(), "the descendant must have inherited the output handles")
         self.assertLess(elapsed, 3, "cleanup must not wait for a descendant to close its output")
+
+    def test_run_codex_reports_output_limit_without_exposing_output(self) -> None:
+        code = f"import sys; sys.stdout.buffer.write(b'x' * {MAX_CODEX_OUTPUT_BYTES + 1})"
+        with self.assertRaisesRegex(LifecycleError, r"^CODEX_CLI_OUTPUT_LIMIT: phase=Codex command$"):
+            run_codex(sys.executable, ["-c", code], os.environ, timeout_seconds=5)
 
     def test_run_codex_preserves_exit_code_and_utf8_output(self) -> None:
         script = (

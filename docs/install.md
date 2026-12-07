@@ -70,6 +70,9 @@ install, update and removal calls **inside `scripts/cek_lifecycle.py`**. A
 failed command exits nonzero and identifies a static phase such as
 `CODEX_CLI_TIMEOUT: phase=plugin list; limit=30s`. It does not display raw
 command arguments, authentication material, or an environment dump.
+Output is drained as the CLI runs. A stream exceeding 1 MiB yields
+`CODEX_CLI_OUTPUT_LIMIT` with the phase, and the operation is treated as
+uncertain. Inspect the isolated profile before retrying.
 
 On timeout, CEK attempts to terminate the child process tree within a short
 cleanup window. Descendants may continue running if the operating system

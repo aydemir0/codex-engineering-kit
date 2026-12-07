@@ -18,12 +18,23 @@ class CandidateIntegrityError(ValueError):
 # generated-directory exclusion set. Explicit inputs can extend the scope.
 GENERATED = {'.git', '__pycache__', '.pytest_cache', 'node_modules', 'dist', 'build', 'coverage'}
 CREDENTIAL_NAMES = {'auth.json', 'credentials', 'credentials.json'}
+GIT_TIMEOUT_SECONDS = 15
 
 def _report_path(parts: tuple[str, ...]) -> bool:
     return parts[:2] == ('.codex-kit', 'verification')
 
 def manifest_digest(manifest: tuple[tuple[str, int, str, int], ...]) -> str:
     return hashlib.sha256(json.dumps(manifest, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
+
+
+def _git(project: Path, env: dict[str, str], args: list[str]) -> subprocess.CompletedProcess[bytes]:
+    try:
+        return subprocess.run(
+            ['git', *args], cwd=project, env=env, capture_output=True, timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise CandidateIntegrityError(f'CANDIDATE_GIT_TIMEOUT: {args[0]}') from error
+
 
 def capture_manifest(
     project: Path, additional_inputs: Sequence[str] = (),
@@ -48,19 +59,21 @@ def capture_manifest(
     env = dict(os.environ)
     env['GIT_OPTIONAL_LOCKS'] = '0'
     try:
-        probe = subprocess.run(['git', 'rev-parse', '--is-inside-work-tree'], cwd=project, env=env, capture_output=True)
+        probe = _git(project, env, ['rev-parse', '--is-inside-work-tree'])
     except FileNotFoundError:
         probe = None
     ignored = None
     if probe is not None and probe.returncode == 0:
-        ignored = subprocess.run(['git', 'check-ignore', '--quiet', '--no-index', '--', '.'], cwd=project, env=env, capture_output=True)
+        ignored = _git(project, env, ['check-ignore', '--quiet', '--no-index', '--', '.'])
         if ignored.returncode not in {0, 1}:
             raise CandidateIntegrityError('CANDIDATE_SCOPE_UNAVAILABLE')
     if probe is not None and probe.returncode == 0 and ignored is not None and ignored.returncode == 1:
-        listing = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=project, env=env, capture_output=True)
+        listing = _git(project, env, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
         if listing.returncode:
             raise CandidateIntegrityError('CANDIDATE_LIST_FAILED')
-        tracked = subprocess.run(['git', 'ls-files', '-z', '--cached'], cwd=project, env=env, capture_output=True, check=True)
+        tracked = _git(project, env, ['ls-files', '-z', '--cached'])
+        if tracked.returncode:
+            raise CandidateIntegrityError('CANDIDATE_LIST_FAILED')
         tracked_names = set((os.fsdecode(x) for x in tracked.stdout.split(b'\x00') if x))
         names = set((os.fsdecode(x) for x in listing.stdout.split(b'\x00') if x))
     else:

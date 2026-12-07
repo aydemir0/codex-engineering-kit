@@ -112,3 +112,10 @@ class CandidateIntegrityTests(unittest.TestCase):
         ):
             with self.subTest(path=path), self.assertRaisesRegex(CandidateIntegrityError, error):
                 verify_project(self.root, additional_inputs=(path,))
+
+    def test_candidate_snapshot_requires_git_to_finish_within_its_deadline(self) -> None:
+        expired = subprocess.TimeoutExpired(["git", "rev-parse"], timeout=15)
+        with patch("verification.candidate.subprocess.run", side_effect=expired) as git:
+            with self.assertRaisesRegex(CandidateIntegrityError, "CANDIDATE_GIT_TIMEOUT: rev-parse"):
+                capture_manifest(self.root)
+        self.assertEqual(git.call_args.kwargs["timeout"], 15)

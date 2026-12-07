@@ -14,12 +14,13 @@ import tempfile
 from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Iterator, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
 
 # Preserve the documented direct-script entry point as well as module imports.
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from runtime.assurance.native_host import NativeHostError, RUNTIME_VERSION, require_complete_package, require_native_host
+from runtime.bounded_output import capture_output
 from runtime.state import reject_unsafe_state_path
 
 SUPPORTED_RUNTIME = f"codex-cli {RUNTIME_VERSION}"
@@ -38,6 +39,7 @@ PACKAGED_FIXED_ASSETS = (
 )
 DEFAULT_CODEX_TIMEOUT_SECONDS = 120.0
 MAX_CODEX_TIMEOUT_SECONDS = 900.0
+MAX_CODEX_OUTPUT_BYTES = 1024 * 1024
 
 CommandResult = dict[str, object]
 Runner = Callable[[list[str], dict[str, str]], CommandResult]
@@ -48,8 +50,12 @@ class LifecycleError(RuntimeError):
     pass
 
 
-class LifecycleTimeoutError(LifecycleError):
-    """A native command may have partially mutated state before timing out."""
+class LifecycleCommandUncertainError(LifecycleError):
+    """A native operation may have changed state before its result could be verified."""
+
+
+class LifecycleTimeoutError(LifecycleCommandUncertainError):
+    """A native command exceeded its deadline."""
 
 
 def _sha256(path: Path) -> str:
@@ -231,10 +237,8 @@ def _stop_codex_tree(process: subprocess.Popen[bytes]) -> None:
         pass
 
 
-def _read_codex_output(output: BinaryIO) -> str:
-    size = os.fstat(output.fileno()).st_size
-    output.seek(0)
-    text = output.read(size).decode("utf-8", errors="replace")
+def _decode_codex_output(output: bytes) -> str:
+    text = output.decode("utf-8", errors="replace")
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
@@ -249,30 +253,30 @@ def run_codex(
     resolved = shutil.which(executable, path=env.get("PATH"))
     command = [resolved or executable, *args]
     process: subprocess.Popen[bytes] | None = None
+    phase = _codex_phase(list(args))
     try:
-        # A descendant can inherit stdout and stderr even when it outlives the
-        # CLI. File captures let wait() enforce a deadline without pipe EOF.
-        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-            process = subprocess.Popen(
-                command,
-                env=dict(env),
-                stdin=subprocess.DEVNULL,
-                stdout=stdout,
-                stderr=stderr,
-                shell=False,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
-                start_new_session=os.name != "nt",
-            )
-            returncode = process.wait(timeout=timeout)
-            return {
-                "returncode": returncode,
-                "stdout": _read_codex_output(stdout),
-                "stderr": _read_codex_output(stderr),
-            }
+        process = subprocess.Popen(
+            command,
+            env=dict(env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+            shell=False,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+            start_new_session=os.name != "nt",
+        )
+        output = capture_output(process, timeout, MAX_CODEX_OUTPUT_BYTES)
+        if output.truncated:
+            raise LifecycleCommandUncertainError(f"CODEX_CLI_OUTPUT_LIMIT: phase={phase}")
+        return {
+            "returncode": process.returncode,
+            "stdout": _decode_codex_output(output.stdout),
+            "stderr": _decode_codex_output(output.stderr),
+        }
     except subprocess.TimeoutExpired:
         if process is not None:
             _stop_codex_tree(process)
-        phase = _codex_phase(list(args))
         raise LifecycleTimeoutError(
             f"CODEX_CLI_TIMEOUT: phase={phase}; limit={timeout:g}s. "
             "Codex command did not finish; lifecycle success was not claimed. "
@@ -284,7 +288,8 @@ def run_codex(
     except OSError as exc:
         if process is not None:
             _stop_codex_tree(process)
-        raise LifecycleError("Codex executable could not be started or read") from exc
+            raise LifecycleCommandUncertainError(f"CODEX_CLI_OUTPUT_FAILED: phase={phase}") from exc
+        raise LifecycleError("Codex executable could not be started") from exc
 
 
 def _checked(run: Runner, args: list[str], env: dict[str, str], label: str) -> dict[str, Any]:
@@ -545,7 +550,7 @@ def install(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[st
         # The CLI could have changed native plugin state before a timeout.
         # Never issue a second, potentially destructive CLI mutation in this
         # uncertain state; preserve the marketplace for an operator to inspect.
-        if not isinstance(exc, LifecycleTimeoutError):
+        if not isinstance(exc, LifecycleCommandUncertainError):
             if plugin_added:
                 try:
                     _checked(run, ["plugin", "remove", f"{name}@{marketplace}", "--json"], env, "rollback plugin remove")

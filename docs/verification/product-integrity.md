@@ -33,6 +33,10 @@ exclusions are `.git`, `__pycache__`, `.pytest_cache`, `node_modules`, `dist`,
 Symlink/reparse inputs, hardlinked files and known credential paths fail closed.
 No file content is exported in the manifest.
 
+Candidate Git queries each have a 15-second deadline. A timeout invalidates
+the candidate check. The verification command runner retains only a bounded
+tail of stdout and stderr while draining both streams.
+
 A digest is content-integrity evidence, not a signature or authorization grant.
 The manifest is a checked snapshot, not an OS filesystem lock; files can change
 after any check. Recheck before consuming evidence. This does not certify an
