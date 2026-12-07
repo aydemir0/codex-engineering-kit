@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import shutil
+import stat
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pathlib import Path
 
@@ -119,6 +121,25 @@ class CleanInstallLifecycleTests(unittest.TestCase):
                     self.assertFalse((self.repo / "nested-profile").exists())
                     self.assertFalse((self.project / ".codex").exists())
 
+    def test_preflight_rejects_reparse_metadata_before_native_commands(self) -> None:
+        root = self.root.resolve()
+        boundaries = (root / "project" / ".codex", root / "codex-home" / "plugins" / "cache")
+        original_lstat = Path.lstat
+        for boundary in boundaries:
+            with self.subTest(boundary=boundary.name):
+                def lstat(path, *args, **kwargs):
+                    if path == boundary:
+                        return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+                    return original_lstat(path, *args, **kwargs)
+
+                native = Mock()
+                with patch.object(Path, "lstat", lstat), patch.object(
+                    stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400, create=True
+                ):
+                    with self.assertRaisesRegex(LifecycleError, "unsafe reparse/symlink boundary"):
+                        install(self.repo, self.project, self.home, native)
+                native.assert_not_called()
+
     def tearDown(self) -> None:
         self.temp.cleanup()
 
@@ -146,6 +167,10 @@ class CleanInstallLifecycleTests(unittest.TestCase):
             encoding="utf-8",
         )
         (self.repo / "hooks" / "hooks.json").write_text('{"hooks": {}}', encoding="utf-8")
+        for relative in ("hooks/scripts/hook_dispatch.py", "runtime/state.py"):
+            asset = self.repo / relative
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_text("# Hook runtime fixture\n", encoding="utf-8")
         (self.repo / "skills" / "example" / "SKILL.md").write_text("example", encoding="utf-8")
 
     def test_clean_install_update_uninstall_and_reinstall(self) -> None:
@@ -193,7 +218,7 @@ class CleanInstallLifecycleTests(unittest.TestCase):
         self.assertEqual(codex.calls, [["--version"]])
         self.assertEqual(target.read_text(encoding="utf-8"), "user-owned")
 
-    def test_verify_rejects_tampered_packaged_hook(self) -> None:
+    def test_verify_rejects_changed_hook_manifest_and_runtime_files(self) -> None:
         codex = FakeCodex()
         install(self.repo, self.project, self.home, codex)
         installed_path = (
@@ -204,10 +229,22 @@ class CleanInstallLifecycleTests(unittest.TestCase):
             / "codex-engineering-kit"
             / "1.0.0"
         )
-        (installed_path / "hooks" / "hooks.json").write_text("tampered", encoding="utf-8")
+        for relative in ("hooks/hooks.json", "hooks/scripts/hook_dispatch.py", "runtime/state.py"):
+            with self.subTest(asset=relative):
+                asset = installed_path / relative
+                original = asset.read_bytes()
+                asset.write_bytes(b"changed fixture")
+                with self.assertRaisesRegex(LifecycleError, "packaged plugin asset"):
+                    verify(self.repo, self.project, self.home, codex)
+                asset.write_bytes(original)
 
-        with self.assertRaisesRegex(LifecycleError, "packaged plugin asset"):
-            verify(self.repo, self.project, self.home, codex)
+    def test_install_requires_hook_runtime_before_registering_plugin(self) -> None:
+        (self.repo / "runtime" / "state.py").unlink()
+        codex = FakeCodex()
+        with self.assertRaisesRegex(LifecycleError, "runtime/state.py"):
+            install(self.repo, self.project, self.home, codex)
+        self.assertFalse(codex.plugin_installed)
+        self.assertIsNone(codex.marketplace_root)
 
     def test_documented_cli_dispatches_install(self) -> None:
         codex = FakeCodex()
