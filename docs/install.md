@@ -80,15 +80,16 @@ denies cleanup. CEK does not wait for those processes to close their output.
 Existing managed-state manifests and user-owned files are preserved. **A native
 command may already have partially modified Codex's plugin state.** On a
 timeout during an uncertain native mutation, CEK does not perform automatic
-marketplace/plugin rollback. Inspect the **isolated** `CODEX_HOME` and its
-existing ownership manifests; retry `verify` when the CLI is responsive.
+marketplace/plugin rollback. When the CLI is responsive, inspect the **isolated**
+`CODEX_HOME` and its ownership manifests. Follow the update recovery procedure
+below if an update is pending. For other operations, retry `verify`.
 Do not blindly rerun `install`, remove plugin cache directories, or copy
 credentials from a normal profile. Timeout cleanup is best-effort and is not
 a general-purpose process sandbox.
 
-**Release boundary:** These hardening changes are included in beta.2. The frozen
-`v1.1.0-beta.1` tag does **not** include this
-timeout. Also, direct shell calls such as `& $CekCodex plugin list --json`,
+**Release boundary:** The timeout shipped in Beta.2. Bounded output and
+recoverable updates were added after Beta.2. Direct shell calls such as
+`& $CekCodex plugin list --json`,
 `& $CekCodex login status` or `exec` remain outside the lifecycle timeout
 wrapper. The beta quickstart's redundant direct plugin-list step can be omitted
 because managed `verify` performs enumeration already.

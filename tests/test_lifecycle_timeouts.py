@@ -301,8 +301,8 @@ class LifecycleTimeoutTests(unittest.TestCase):
             "--codex-timeout-seconds",
             "CODEX_CLI_TIMEOUT",
             "plugin list",
-            "v1.1.0-beta.1",
-            "does **not** include this",
+            "The timeout shipped in Beta.2.",
+            "recoverable updates were added after Beta.2.",
         ):
             self.assertIn(phrase, install_docs)
         self.assertIn("already enumerates plugins", quickstart)

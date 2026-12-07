@@ -31,9 +31,9 @@ subprocess sandboxing, and external services remain outside this contract.
   families must pass for an overall `passed`. A failed suite produces
   `failed`, while a missing test gate or required test runner produces
   `partial` when the attempted checks pass. The report retains
-  `projectType: "node"` and the selected Node package manager. Run separate
-  verification commands for independently configured project roots. The
-  mixed mode runs Python tests only and uses the invoking Python interpreter.
+  `projectType: "node"` and the selected Node package manager. For independently
+  configured projects, repeat `--include-project` to select their roots.
+  The mixed mode runs Python tests only and uses the invoking Python interpreter.
 - **Generic/unsupported:** `partial`.
 
 Python test commands use a fresh temporary bytecode cache path and disable
@@ -74,6 +74,7 @@ to match a project's virtualenv. A package `test` script returning zero
 does not prove it ran a nonzero number of individual cases. The report
 does not claim percentage or statement coverage.
 
-These changes are included in beta.2; the frozen published `v1.1.0-beta.1` tag does
-**not** receive these changes. The artifact remains bound to candidate-file
-manifest/digest checks; no model run or benchmark inference is added.
+Beta.2 includes mixed-language test discovery, test-family reporting and the
+fresh Python bytecode-cache policy. The positive Python test-evidence checks
+and explicit project roots were added after Beta.2. Verification remains bound
+to the candidate file manifest and digest.
