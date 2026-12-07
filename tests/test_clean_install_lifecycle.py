@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import shutil
+import stat
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pathlib import Path
 
@@ -118,6 +120,25 @@ class CleanInstallLifecycleTests(unittest.TestCase):
                     self.assertEqual(sentinel.read_bytes(), b"preserve foreign state")
                     self.assertFalse((self.repo / "nested-profile").exists())
                     self.assertFalse((self.project / ".codex").exists())
+
+    def test_preflight_rejects_reparse_metadata_before_native_commands(self) -> None:
+        root = self.root.resolve()
+        boundaries = (root / "project" / ".codex", root / "codex-home" / "plugins" / "cache")
+        original_lstat = Path.lstat
+        for boundary in boundaries:
+            with self.subTest(boundary=boundary.name):
+                def lstat(path, *args, **kwargs):
+                    if path == boundary:
+                        return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+                    return original_lstat(path, *args, **kwargs)
+
+                native = Mock()
+                with patch.object(Path, "lstat", lstat), patch.object(
+                    stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400, create=True
+                ):
+                    with self.assertRaisesRegex(LifecycleError, "unsafe reparse/symlink boundary"):
+                        install(self.repo, self.project, self.home, native)
+                native.assert_not_called()
 
     def tearDown(self) -> None:
         self.temp.cleanup()

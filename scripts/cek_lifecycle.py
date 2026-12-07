@@ -18,6 +18,7 @@ from typing import Any, BinaryIO, Callable, Mapping, Sequence
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from runtime.assurance.native_host import NativeHostError, RUNTIME_VERSION, require_complete_package, require_native_host
+from runtime.state import reject_unsafe_state_path
 
 SUPPORTED_RUNTIME = f"codex-cli {RUNTIME_VERSION}"
 PLUGIN_NAME = "codex-engineering-kit"
@@ -45,21 +46,24 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _is_link_or_reparse(path: Path) -> bool:
-    if not path.exists() and not path.is_symlink():
-        return False
-    is_junction = getattr(path, "is_junction", None)
-    return path.is_symlink() or bool(is_junction and is_junction())
-
-
 def _reject_link_chain(root: Path, relative: Path) -> None:
-    current = root
-    if _is_link_or_reparse(current):
-        raise LifecycleError(f"unsafe reparse/symlink boundary: {current}")
-    for part in relative.parts:
-        current = current / part
-        if _is_link_or_reparse(current):
-            raise LifecycleError(f"unsafe reparse/symlink boundary: {current}")
+    target = root / relative
+    for path in (*reversed(target.parents), target):
+        try:
+            reject_unsafe_state_path(path)
+        except ValueError as exc:
+            raise LifecycleError(f"unsafe reparse/symlink boundary: {path}") from exc
+
+
+def _plugin_cache_path(codex_home: Path, installed_value: str) -> Path:
+    cache_root = codex_home / "plugins" / "cache"
+    installed_path = Path(installed_value)
+    if cache_root not in installed_path.parents or ".." in installed_path.parts:
+        raise LifecycleError("managed plugin cache path is outside CODEX_HOME")
+    _reject_link_chain(codex_home, installed_path.relative_to(codex_home))
+    if not installed_path.is_dir():
+        raise LifecycleError("managed plugin cache directory is missing")
+    return installed_path
 
 
 def _atomic_json(path: Path, payload: Mapping[str, Any]) -> None:
@@ -98,6 +102,8 @@ def _load_json(path: Path, label: str) -> dict[str, Any]:
 
 
 def _identity(repo: Path) -> tuple[str, str, str]:
+    for relative in (Path(".codex-plugin/plugin.json"), Path(".agents/plugins/marketplace.json"), PROJECT_ASSET):
+        _reject_link_chain(repo, relative)
     plugin = _load_json(repo / ".codex-plugin/plugin.json", "plugin manifest")
     marketplace = _load_json(repo / ".agents/plugins/marketplace.json", "marketplace manifest")
     name = plugin.get("name")
@@ -116,7 +122,7 @@ def _identity(repo: Path) -> tuple[str, str, str]:
     ):
         raise LifecycleError("marketplace does not point to the local CEK plugin root")
     reviewer = repo / PROJECT_ASSET
-    if not reviewer.is_file() or _is_link_or_reparse(reviewer):
+    if not reviewer.is_file():
         raise LifecycleError("shipped project-local reviewer asset is missing or unsafe")
     return name, version, marketplace_name
 
@@ -130,7 +136,7 @@ def _packaged_assets(repo: Path) -> list[dict[str, str]]:
     for relative in paths:
         _reject_link_chain(repo, relative)
         source = repo / relative
-        if not source.is_file() or _is_link_or_reparse(source):
+        if not source.is_file():
             raise LifecycleError(f"shipped plugin asset is missing or unsafe: {relative.as_posix()}")
         assets.append({"path": relative.as_posix(), "sha256": _sha256(source)})
     return assets
@@ -367,6 +373,9 @@ def _project_state(path: Path) -> dict[str, Any]:
 
 
 def _preflight(repo: Path, project: Path, codex_home: Path) -> tuple[Path, Path, Path]:
+    if os.name == "nt":
+        for root in (repo, project, codex_home):
+            _reject_link_chain(root.absolute(), Path())
     repo = repo.resolve(strict=True)
     project = project.resolve(strict=True)
     codex_home = codex_home.resolve(strict=False)
@@ -377,8 +386,8 @@ def _preflight(repo: Path, project: Path, codex_home: Path) -> tuple[Path, Path,
         raise LifecycleError("CEK_SOURCE_PROFILE_OVERLAP: use separate source and CODEX_HOME directories; preserve existing state")
     _reject_link_chain(project, PROJECT_ASSET)
     _reject_link_chain(project, PROJECT_STATE)
-    if codex_home.exists():
-        _reject_link_chain(codex_home, Path(GLOBAL_STATE_NAME))
+    _reject_link_chain(codex_home, Path(GLOBAL_STATE_NAME))
+    _reject_link_chain(codex_home, Path("plugins/cache"))
     return repo, project, codex_home
 
 
@@ -459,10 +468,7 @@ def install(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[st
         installed_value = payload.get("installedPath")
         if not isinstance(installed_value, str):
             raise LifecycleError("plugin add did not return its installed cache path")
-        installed_path = Path(installed_value).resolve(strict=True)
-        cache_root = (codex_home / "plugins" / "cache").resolve(strict=False)
-        if installed_path != cache_root and cache_root not in installed_path.parents:
-            raise LifecycleError("plugin add returned an installed path outside the disposable Codex cache")
+        installed_path = _plugin_cache_path(codex_home, installed_value)
         plugin_added = True
 
         reviewer = repo / PROJECT_ASSET
@@ -527,10 +533,7 @@ def verify(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str
         raise LifecycleError("project-local reviewer is missing or modified")
     if _sha256(target) != _sha256(source):
         raise LifecycleError("project-local reviewer differs from the current shipped asset; run update")
-    installed_path = Path(global_state["installedPath"]).resolve(strict=False)
-    cache_root = (codex_home / "plugins" / "cache").resolve(strict=False)
-    if installed_path != cache_root and cache_root not in installed_path.parents:
-        raise LifecycleError("managed plugin cache path is outside CODEX_HOME")
+    installed_path = _plugin_cache_path(codex_home, global_state["installedPath"])
     current_assets = _packaged_assets(repo)
     if global_state["packagedAssets"] != current_assets:
         raise LifecycleError("managed packaged plugin assets differ from the current source; run update")
@@ -580,10 +583,7 @@ def update(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str
     installed_value = payload.get("installedPath")
     if not isinstance(installed_value, str):
         raise LifecycleError("plugin reinstall did not return its installed cache path")
-    installed_path = Path(installed_value).resolve(strict=True)
-    cache_root = (codex_home / "plugins" / "cache").resolve(strict=False)
-    if installed_path != cache_root and cache_root not in installed_path.parents:
-        raise LifecycleError("plugin reinstall returned a path outside the Codex cache")
+    installed_path = _plugin_cache_path(codex_home, installed_value)
     reviewer = repo / PROJECT_ASSET
     reviewer_hash = _sha256(reviewer)
     packaged_assets = _packaged_assets(repo)

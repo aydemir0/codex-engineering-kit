@@ -45,6 +45,8 @@ runtime and intentionally isolated profile each time. `<project-root>` and
 `New-Item -ItemType Directory -Path <isolated-profile>`; do not copy another profile.
 The source checkout and CODEX_HOME must not overlap in either direction;
 `CEK_SOURCE_PROFILE_OVERLAP` fails before native marketplace/profile commands or managed writes.
+On Windows, use ordinary directories for the checkout, project and profile.
+Managed paths reject symbolic links and reparse points, including junctions.
 See the [complete quickstart](quickstart.md) for safe path preparation.
 No authentication is needed for installation or the host probe.
 
