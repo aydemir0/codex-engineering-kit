@@ -26,3 +26,4 @@ class VerificationReport:
     candidate_manifest: tuple[tuple[str, int, str, int], ...] = ()
     test_families: tuple[tuple[str, str], ...] = ()
     project_roots: tuple[str, ...] = ()
+    additional_inputs: tuple[str, ...] = ()

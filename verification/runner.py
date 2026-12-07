@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Sequence
 
 from runtime.state import write_state
 from verification.git_checks import run_git_diff_check
@@ -82,6 +82,7 @@ def report_record(report: VerificationReport) -> dict:
         "status": report.status,
         "candidateDigest": report.candidate_digest,
         "candidateManifest": list(report.candidate_manifest),
+        "additionalInputs": list(report.additional_inputs),
     }
     if report.project_roots:
         record["projectRoots"] = list(report.project_roots)
@@ -172,13 +173,15 @@ def verify_project(
     explicit_package_manager: str | None = None,
     *,
     project_roots: Sequence[str] = (),
+    additional_inputs: Sequence[str] = (),
 ) -> VerificationReport:
     project_path = Path(project_path).expanduser().resolve()
     if not project_path.is_dir():
         raise FileNotFoundError(f"Project path not found: {project_path}")
 
     scopes = _resolve_project_scopes(project_path, project_roots)
-    before = capture_manifest(project_path)
+    input_paths = tuple(sorted({Path(path).as_posix() for path in additional_inputs}))
+    before = capture_manifest(project_path, input_paths)
     names: tuple[str, ...] = ()
     if scopes:
         project_type = "multi-root"
@@ -191,7 +194,11 @@ def verify_project(
                 (Path(path).relative_to(relative).as_posix(), size, digest, mode)
                 for path, size, digest, mode in before if Path(path).is_relative_to(relative)
             )
-            if bound != capture_manifest(scope):
+            scoped_inputs = tuple(
+                Path(path).relative_to(relative).as_posix()
+                for path in input_paths if Path(path).is_relative_to(relative)
+            )
+            if bound != capture_manifest(scope, scoped_inputs):
                 raise VerificationScopeError("Included project files are outside the root candidate manifest")
         for scope in scopes:
             name = scope.relative_to(project_path).as_posix()
@@ -212,7 +219,7 @@ def verify_project(
         run_git_diff_check(project_path),
     )
     try:
-        stable = capture_manifest(project_path) == before
+        stable = capture_manifest(project_path, input_paths) == before
     except (CandidateIntegrityError, OSError):
         stable = False
     steps += (VerificationStep("candidate-integrity", None, "passed" if stable else "failed",
@@ -228,6 +235,7 @@ def verify_project(
         steps=steps,
         status=_report_status(project_type, tuple(project_steps), steps, test_families),
         test_families=test_families,
+        additional_inputs=input_paths,
         project_roots=names,
     )
     write_report(project_path / DEFAULT_REPORT_RELATIVE_PATH, report)

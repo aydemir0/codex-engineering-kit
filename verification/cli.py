@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
+from verification.candidate import CandidateIntegrityError
 from verification.runner import VerificationScopeError, report_record, verify_project, write_report
 
 SUPPORTED_MANAGERS = ("npm", "pnpm", "yarn", "bun")
@@ -17,6 +19,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Verify this project under --project. Repeat to check multiple independent roots.",
     )
     parser.add_argument("--package-manager", choices=SUPPORTED_MANAGERS)
+    parser.add_argument(
+        "--include-input", action="append", default=[],
+        metavar="RELATIVE_FILE", help="Include an additional project file in the candidate digest.",
+    )
     parser.add_argument("--json", action="store_true", dest="json_output")
     parser.add_argument(
         "--require-complete",
@@ -35,13 +41,16 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.project),
             explicit_package_manager=args.package_manager,
             project_roots=args.include_project,
+            additional_inputs=args.include_input,
         )
+        if args.output:
+            write_report(Path(args.output).expanduser(), report)
+        record = report_record(report)
+    except CandidateIntegrityError as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
     except VerificationScopeError as exc:
         parser.error(str(exc))
-    if args.output:
-        write_report(Path(args.output).expanduser(), report)
-
-    record = report_record(report)
     if args.json_output:
         print(json.dumps(record, sort_keys=True, separators=(",", ":")))
     else:

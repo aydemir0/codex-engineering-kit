@@ -70,6 +70,9 @@ install, update and removal calls **inside `scripts/cek_lifecycle.py`**. A
 failed command exits nonzero and identifies a static phase such as
 `CODEX_CLI_TIMEOUT: phase=plugin list; limit=30s`. It does not display raw
 command arguments, authentication material, or an environment dump.
+Output is drained as the CLI runs. A stream exceeding 1 MiB yields
+`CODEX_CLI_OUTPUT_LIMIT` with the phase, and the operation is treated as
+uncertain. Inspect the isolated profile before retrying.
 
 On timeout, CEK attempts to terminate the child process tree within a short
 cleanup window. Descendants may continue running if the operating system
@@ -77,15 +80,16 @@ denies cleanup. CEK does not wait for those processes to close their output.
 Existing managed-state manifests and user-owned files are preserved. **A native
 command may already have partially modified Codex's plugin state.** On a
 timeout during an uncertain native mutation, CEK does not perform automatic
-marketplace/plugin rollback. Inspect the **isolated** `CODEX_HOME` and its
-existing ownership manifests; retry `verify` when the CLI is responsive.
+marketplace/plugin rollback. When the CLI is responsive, inspect the **isolated**
+`CODEX_HOME` and its ownership manifests. Follow the update recovery procedure
+below if an update is pending. For other operations, retry `verify`.
 Do not blindly rerun `install`, remove plugin cache directories, or copy
 credentials from a normal profile. Timeout cleanup is best-effort and is not
 a general-purpose process sandbox.
 
-**Release boundary:** These hardening changes are included in beta.2. The frozen
-`v1.1.0-beta.1` tag does **not** include this
-timeout. Also, direct shell calls such as `& $CekCodex plugin list --json`,
+**Release boundary:** The timeout shipped in Beta.2. Bounded output and
+recoverable updates were added after Beta.2. Direct shell calls such as
+`& $CekCodex plugin list --json`,
 `& $CekCodex login status` or `exec` remain outside the lifecycle timeout
 wrapper. The beta quickstart's redundant direct plugin-list step can be omitted
 because managed `verify` performs enumeration already.
@@ -102,6 +106,14 @@ closed. Use the reported reason code; do not disable the guard or self-approve
 new hashes. Alternative OS/architecture packages are not claimed by this setup.
 
 ## Ownership contract
+
+Managed operations on an existing profile take an exclusive profile lock.
+Update records its source, project and intended asset hashes before requesting
+the native reinstall. If interrupted, inspection and removal commands stop with
+`CEK_UPDATE_PENDING`. After checking the native state, rerun `update` with the
+same source checkout, project and profile to finish the recorded operation.
+CEK preserves separately modified reviewer files and refuses a retry when
+the source inputs have changed.
 
 | Class | Paths | Mutation rule |
 | --- | --- | --- |

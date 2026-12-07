@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import locale
 import os
 import re
 import shutil
@@ -8,6 +9,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
+
+from runtime.bounded_output import capture_output
 
 MAX_CAPTURE_BYTES = 8192
 BATCH_UNSAFE_ARGUMENT = re.compile(r'[&|<>^%!()\r\n"]')
@@ -57,8 +60,8 @@ def _coerce_text(value: str | bytes | None) -> str:
     if value is None:
         return ""
     if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return value
+        value = value.decode(locale.getpreferredencoding(False), errors="replace")
+    return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _resolve_executable(command: str) -> str | None:
@@ -132,19 +135,26 @@ def run_command(
         executable = comspec
 
     started = time.monotonic_ns()
+    process: subprocess.Popen[bytes] | None = None
     try:
-        completed = subprocess.run(
+        process = subprocess.Popen(
             invocation,
             executable=executable,
             cwd=str(cwd),
             env=env,
             shell=False,
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds,
-            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
         )
+        output = capture_output(process, timeout_seconds, MAX_CAPTURE_BYTES)
     except subprocess.TimeoutExpired as exc:
+        if process is not None:
+            try:
+                process.kill()
+                process.wait(timeout=1)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
         duration_ms = max(0, (time.monotonic_ns() - started) // 1_000_000)
         return ProcessResult(
             command=command,
@@ -181,9 +191,9 @@ def run_command(
     duration_ms = max(0, (time.monotonic_ns() - started) // 1_000_000)
     return ProcessResult(
         command=command,
-        exit_code=completed.returncode,
+        exit_code=process.returncode,
         duration_ms=duration_ms,
-        status="passed" if completed.returncode == 0 else "failed",
-        stdout_tail=_bounded_tail(completed.stdout or ""),
-        stderr_tail=_bounded_tail(completed.stderr or ""),
+        status="passed" if process.returncode == 0 else "failed",
+        stdout_tail=_bounded_tail(_coerce_text(output.stdout)),
+        stderr_tail=_bounded_tail(_coerce_text(output.stderr)),
     )

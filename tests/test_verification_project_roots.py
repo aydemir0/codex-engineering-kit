@@ -86,6 +86,30 @@ class VerificationProjectRootsTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationScopeError, "outside the root candidate"):
             verify_project(self.root, project_roots=("local",))
 
+    def test_explicit_ignored_input_is_bound_inside_selected_project(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.write(".gitignore", "service/local.json\n")
+        self.write("service/tests/test_core.py",
+                   "import unittest\nclass Core(unittest.TestCase):\n"
+                   "    def test_total(self): self.assertEqual(3 + 4, 7)\n")
+        local = self.write("service/local.json", '{"value": 7}\n')
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "verification.cli", "--project", str(self.root),
+             "--include-project", "service", "--include-input", "service/local.json",
+             "--json", "--require-complete"],
+            cwd=ROOT, capture_output=True, text=True, timeout=35, check=True,
+        )
+        artifact = json.loads(result.stdout)
+        self.assertEqual(artifact["projectRoots"], ["service"])
+        self.assertEqual(artifact["additionalInputs"], ["service/local.json"])
+        report = verify_project(
+            self.root, project_roots=("service",), additional_inputs=("service/local.json",),
+        )
+        self.assertEqual(report.status, "passed")
+        local.write_text('{"value": 8}\n', encoding="utf-8")
+        with self.assertRaisesRegex(CandidateIntegrityError, "VERIFICATION_STALE"):
+            assert_report_current(self.root, report)
+
     def test_unrecognized_project_root_prevents_a_pass(self) -> None:
         self.write("service/tests/test_core.py",
                    "import unittest\nclass Core(unittest.TestCase):\n"

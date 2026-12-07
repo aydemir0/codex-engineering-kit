@@ -106,6 +106,14 @@ jobs:
       - name: Windows verification engine contract
         shell: pwsh
         run: python -m unittest tests.test_verification_engine -v
+      - name: Windows managed lifecycle and verification identity contracts
+        shell: pwsh
+        run: >-
+          python -m unittest
+          tests.test_clean_install_lifecycle
+          tests.test_lifecycle_timeouts
+          tests.test_candidate_integrity
+          tests.test_verification_project_roots -v
       - name: Windows deterministic eval grader contract
         shell: pwsh
         run: python -m unittest tests.test_eval_runner -v
