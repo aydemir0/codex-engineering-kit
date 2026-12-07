@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pathlib import Path
 
+from scripts import cek_lifecycle
 from scripts.cek_lifecycle import LifecycleError, install, main, uninstall, update, verify, verify_clean
 
 
@@ -281,6 +282,43 @@ class CleanInstallLifecycleTests(unittest.TestCase):
 
         self.assertEqual(codex.calls, before + [["--version"]])
         self.assertEqual(target.read_text(encoding="utf-8"), "user change")
+
+    def test_update_resumes_after_interrupted_manifest_write(self) -> None:
+        codex = FakeCodex()
+        install(self.repo, self.project, self.home, codex)
+        self._write_source("1.0.1", "reviewer-v2")
+        codex.plugin_version = "1.0.1"
+        save = cek_lifecycle._atomic_json
+
+        def save_until_profile_manifest(path, payload):
+            if path.name == cek_lifecycle.GLOBAL_STATE_NAME:
+                raise OSError("fixture interrupted profile manifest write")
+            save(path, payload)
+
+        with patch.object(cek_lifecycle, "_atomic_json", save_until_profile_manifest):
+            with self.assertRaisesRegex(OSError, "fixture interrupted"):
+                update(self.repo, self.project, self.home, codex)
+
+        with self.assertRaisesRegex(LifecycleError, "CEK_UPDATE_PENDING"):
+            verify(self.repo, self.project, self.home, codex)
+        with self.assertRaisesRegex(LifecycleError, "CEK_UPDATE_PENDING"):
+            uninstall(self.repo, self.project, self.home, codex)
+
+        self.assertEqual(
+            update(self.repo, self.project, self.home, codex),
+            {"status": "updated", "fromVersion": "1.0.0", "toVersion": "1.0.1"},
+        )
+        self.assertEqual(verify(self.repo, self.project, self.home, codex)["status"], "verified")
+        self.assertFalse((self.home / cek_lifecycle.UPDATE_INTENT).exists())
+
+    def test_profile_lock_refuses_a_second_managed_operation(self) -> None:
+        codex = FakeCodex()
+        self.home.mkdir()
+        with cek_lifecycle._profile_lock(self.home):
+            with self.assertRaisesRegex(LifecycleError, "CEK_PROFILE_BUSY"):
+                install(self.repo, self.project, self.home, codex)
+        self.assertEqual(codex.calls, [])
+        self.assertEqual(install(self.repo, self.project, self.home, codex)["status"], "installed")
 
     def test_update_refuses_same_name_plugin_from_another_marketplace(self) -> None:
         codex = FakeCodex()

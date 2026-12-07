@@ -103,6 +103,14 @@ new hashes. Alternative OS/architecture packages are not claimed by this setup.
 
 ## Ownership contract
 
+Managed operations on an existing profile take an exclusive profile lock.
+Update records its source, project and intended asset hashes before requesting
+the native reinstall. If interrupted, inspection and removal commands stop with
+`CEK_UPDATE_PENDING`. After checking the native state, rerun `update` with the
+same source checkout, project and profile to finish the recorded operation.
+CEK preserves separately modified reviewer files and refuses a retry when
+the source inputs have changed.
+
 | Class | Paths | Mutation rule |
 | --- | --- | --- |
 | CEK-owned global state | `$CODEX_HOME/codex-engineering-kit.install.json` | Created atomically after a successful install; update requires its exact CEK identity; uninstall removes it only after managed cleanup succeeds. |

@@ -11,8 +11,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Mapping, Sequence
+from typing import Any, BinaryIO, Callable, Iterator, Mapping, Sequence
 
 # Preserve the documented direct-script entry point as well as module imports.
 if __package__ in {None, ""}:
@@ -25,6 +27,8 @@ PLUGIN_NAME = "codex-engineering-kit"
 PROJECT_ASSET = Path(".codex/agents/reviewer.toml")
 GLOBAL_STATE_NAME = "codex-engineering-kit.install.json"
 PROJECT_STATE = Path(".codex/codex-engineering-kit.install.json")
+UPDATE_INTENT = Path("codex-engineering-kit.update.json")
+PROFILE_LOCK = Path("codex-engineering-kit.lock")
 SCHEMA_VERSION = 1
 PACKAGED_FIXED_ASSETS = (
     Path(".codex-plugin/plugin.json"),
@@ -37,6 +41,7 @@ MAX_CODEX_TIMEOUT_SECONDS = 900.0
 
 CommandResult = dict[str, object]
 Runner = Callable[[list[str], dict[str, str]], CommandResult]
+LifecycleAction = Callable[[Path, Path, Path, Runner], dict[str, Any]]
 
 
 class LifecycleError(RuntimeError):
@@ -369,6 +374,7 @@ def _project_state(path: Path) -> dict[str, Any]:
         or not isinstance(state.get("pluginVersion"), str)
         or not isinstance(assets, list)
         or len(assets) != 1
+        or not isinstance(assets[0], dict)
         or assets[0].get("path") != PROJECT_ASSET.as_posix()
         or not isinstance(assets[0].get("sha256"), str)
         or re.fullmatch(r"[0-9a-f]{64}", assets[0]["sha256"]) is None
@@ -392,8 +398,46 @@ def _preflight(repo: Path, project: Path, codex_home: Path) -> tuple[Path, Path,
     _reject_link_chain(project, PROJECT_ASSET)
     _reject_link_chain(project, PROJECT_STATE)
     _reject_link_chain(codex_home, Path(GLOBAL_STATE_NAME))
+    _reject_link_chain(codex_home, UPDATE_INTENT)
+    _reject_link_chain(codex_home, PROFILE_LOCK)
     _reject_link_chain(codex_home, Path("plugins/cache"))
     return repo, project, codex_home
+
+
+@contextmanager
+def _profile_lock(codex_home: Path) -> Iterator[None]:
+    with (codex_home / PROFILE_LOCK).open("ab") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise LifecycleError("CEK_PROFILE_BUSY: another managed operation holds the profile lock") from exc
+        yield
+
+
+def _serialize_profile(action: LifecycleAction) -> LifecycleAction:
+    @wraps(action)
+    def run_locked(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str, Any]:
+        repo, project, codex_home = _preflight(repo, project, codex_home)
+        # The documented managed profile already exists. Keep the existing
+        # missing-profile behavior for clean checks and in-process callers.
+        if not codex_home.is_dir():
+            return action(repo, project, codex_home, run)
+        with _profile_lock(codex_home):
+            return action(repo, project, codex_home, run)
+
+    return run_locked
+
+
+def _require_no_pending_update(codex_home: Path) -> None:
+    if (codex_home / UPDATE_INTENT).exists():
+        raise LifecycleError("CEK_UPDATE_PENDING: rerun update with the original source and project")
 
 
 def _state_payloads(
@@ -425,8 +469,9 @@ def _state_payloads(
     return global_payload, project_payload
 
 
+@_serialize_profile
 def install(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str, Any]:
-    repo, project, codex_home = _preflight(repo, project, codex_home)
+    _require_no_pending_update(codex_home)
     env = _environment(codex_home)
     _runtime(run, env)
     name, version, marketplace = _identity(repo)
@@ -523,8 +568,9 @@ def _managed(repo: Path, project: Path, codex_home: Path) -> tuple[dict[str, Any
     return global_state, project_state
 
 
+@_serialize_profile
 def verify(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str, Any]:
-    repo, project, codex_home = _preflight(repo, project, codex_home)
+    _require_no_pending_update(codex_home)
     env = _environment(codex_home)
     _runtime(run, env)
     name, version, marketplace = _identity(repo)
@@ -561,23 +607,63 @@ def verify(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str
     return {"status": "verified", "pluginVersion": version, "projectAsset": PROJECT_ASSET.as_posix()}
 
 
+@_serialize_profile
 def update(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str, Any]:
-    repo, project, codex_home = _preflight(repo, project, codex_home)
     env = _environment(codex_home)
     _runtime(run, env)
     name, version, marketplace = _identity(repo)
     global_state, project_state = _managed(repo, project, codex_home)
     target = project / PROJECT_ASSET
-    if not target.is_file() or _sha256(target) != project_state["assets"][0]["sha256"]:
+    reviewer = repo / PROJECT_ASSET
+    reviewer_hash = _sha256(reviewer)
+    recorded_reviewer_hash = project_state["assets"][0]["sha256"]
+    if not target.is_file():
+        raise LifecycleError("modified project-local reviewer detected; preserve it before update")
+    current_reviewer_hash = _sha256(target)
+    intent_path = codex_home / UPDATE_INTENT
+    pending = intent_path.exists()
+    if not pending and current_reviewer_hash != recorded_reviewer_hash:
         raise LifecycleError("modified project-local reviewer detected; preserve it before update")
     if _marketplaces(run, env).get(marketplace) != repo:
         raise LifecycleError("managed marketplace is missing or points to a different local root")
     current = _installed_plugin(run, env, name)
-    if current is None:
+    if current is None and not pending:
         raise LifecycleError("managed CEK plugin is missing; uninstall cleanly before reinstalling")
-    if current.get("marketplaceName") != marketplace:
+    if current is not None and current.get("marketplaceName") != marketplace:
         raise LifecycleError("managed plugin is registered to a different marketplace")
     packaged_assets = _packaged_assets(repo)
+    intent = {
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": "cek-managed-plugin-update",
+        "repoRoot": str(repo),
+        "projectRoot": str(project),
+        "marketplaceName": marketplace,
+        "toVersion": version,
+        "reviewerSHA256": reviewer_hash,
+        "packagedAssets": packaged_assets,
+    }
+    from_version = global_state["pluginVersion"]
+    if pending:
+        recorded = _load_json(intent_path, "managed update intent")
+        if any(recorded.get(key) != value for key, value in intent.items()):
+            raise LifecycleError("CEK_UPDATE_CONTEXT_CHANGED: restore the original update inputs")
+        from_version = recorded.get("fromVersion")
+        previous_reviewer_hash = recorded.get("previousReviewerSHA256")
+        if (
+            not isinstance(from_version, str)
+            or not isinstance(previous_reviewer_hash, str)
+            or re.fullmatch(r"[0-9a-f]{64}", previous_reviewer_hash) is None
+            or global_state["pluginVersion"] not in (from_version, version)
+            or project_state["pluginVersion"] not in (from_version, version)
+            or recorded_reviewer_hash not in (previous_reviewer_hash, reviewer_hash)
+            or current_reviewer_hash not in (previous_reviewer_hash, reviewer_hash)
+        ):
+            raise LifecycleError("CEK_UPDATE_STATE_CHANGED: preserve the current managed files")
+    else:
+        intent["fromVersion"] = from_version
+        intent["previousReviewerSHA256"] = recorded_reviewer_hash
+        _atomic_json(intent_path, intent)
+
     payload = _checked(
         run,
         ["plugin", "add", f"{name}@{marketplace}", "--json"],
@@ -590,13 +676,15 @@ def update(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str
     if not isinstance(installed_value, str):
         raise LifecycleError("plugin reinstall did not return its installed cache path")
     installed_path = _plugin_cache_path(codex_home, installed_value)
-    reviewer = repo / PROJECT_ASSET
-    reviewer_hash = _sha256(reviewer)
     for asset in packaged_assets:
         _reject_link_chain(installed_path, Path(asset["path"]))
         installed_asset = installed_path / asset["path"]
         if not installed_asset.is_file() or _sha256(installed_asset) != asset["sha256"]:
             raise LifecycleError(f"packaged plugin asset is missing or differs: {asset['path']}")
+    _reject_link_chain(project, PROJECT_ASSET)
+    _reject_link_chain(repo, PROJECT_ASSET)
+    if _sha256(target) != current_reviewer_hash or _sha256(reviewer) != reviewer_hash:
+        raise LifecycleError("CEK_UPDATE_STATE_CHANGED: preserve the current reviewer files")
     _atomic_copy(reviewer, target)
     global_payload, project_payload = _state_payloads(
         repo,
@@ -609,11 +697,13 @@ def update(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str
     )
     _atomic_json(project / PROJECT_STATE, project_payload)
     _atomic_json(codex_home / GLOBAL_STATE_NAME, global_payload)
-    return {"status": "updated", "fromVersion": global_state["pluginVersion"], "toVersion": version}
+    intent_path.unlink()
+    return {"status": "updated", "fromVersion": from_version, "toVersion": version}
 
 
+@_serialize_profile
 def uninstall(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str, Any]:
-    repo, project, codex_home = _preflight(repo, project, codex_home)
+    _require_no_pending_update(codex_home)
     env = _environment(codex_home)
     _runtime(run, env)
     name, _version, marketplace = _identity(repo)
@@ -649,8 +739,9 @@ def uninstall(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[
     return {"status": "uninstalled", "preserved": preserved}
 
 
+@_serialize_profile
 def verify_clean(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str, Any]:
-    repo, project, codex_home = _preflight(repo, project, codex_home)
+    _require_no_pending_update(codex_home)
     env = _environment(codex_home)
     _runtime(run, env)
     name, _version, marketplace = _identity(repo)
@@ -713,7 +804,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         require_complete_package(executable)
         require_native_host(executable)
         result = actions[args.action](Path(args.repo), Path(args.project), Path(args.codex_home), runner)
-    except (LifecycleError, NativeHostError, FileNotFoundError) as exc:
+    except (LifecycleError, NativeHostError, OSError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, sort_keys=True))
