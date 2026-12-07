@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -14,8 +15,9 @@ class CandidateIntegrityError(ValueError):
     pass
 # Input scope: tracked files plus nonignored untracked inputs; generated report
 # output is excluded to avoid self-reference. No-Git projects use this explicit
-# generated-directory exclusion set. Ignored build outputs are not attested.
+# generated-directory exclusion set. Explicit inputs can extend the scope.
 GENERATED = {'.git', '__pycache__', '.pytest_cache', 'node_modules', 'dist', 'build', 'coverage'}
+CREDENTIAL_NAMES = {'auth.json', 'credentials', 'credentials.json'}
 
 def _report_path(parts: tuple[str, ...]) -> bool:
     return parts[:2] == ('.codex-kit', 'verification')
@@ -23,8 +25,19 @@ def _report_path(parts: tuple[str, ...]) -> bool:
 def manifest_digest(manifest: tuple[tuple[str, int, str, int], ...]) -> str:
     return hashlib.sha256(json.dumps(manifest, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
 
-def capture_manifest(project: Path) -> tuple[tuple[str, int, str, int], ...]:
+def capture_manifest(
+    project: Path, additional_inputs: Sequence[str] = (),
+) -> tuple[tuple[str, int, str, int], ...]:
     project = project.absolute()
+    required = {Path(name) for name in additional_inputs}
+    for relative in required:
+        parts = tuple(part.casefold() for part in relative.parts)
+        if not parts or relative.anchor or '..' in parts or (os.name == 'nt' and ':' in str(relative)):
+            raise CandidateIntegrityError('CANDIDATE_OUTSIDE_ROOT')
+        if '.git' in parts or '.codex-kit' in parts:
+            raise CandidateIntegrityError('CANDIDATE_INPUT_RESERVED')
+        if parts[-1] in CREDENTIAL_NAMES or parts[-1] == '.env' or parts[-1].startswith('.env.'):
+            raise CandidateIntegrityError('CANDIDATE_CREDENTIAL_PATH')
 
     def safe(path: Path) -> None:
         for item in (*reversed(path.parents), path):
@@ -58,21 +71,25 @@ def capture_manifest(project: Path) -> tuple[tuple[str, int, str, int], ...]:
             for d in dirs:
                 safe(Path(folder) / d)
             names.update(((Path(folder) / f).relative_to(project).as_posix() for f in files))
+    inputs = {Path(name): name for name in sorted(names)}
+    for relative in required:
+        inputs.setdefault(relative, relative.as_posix())
     rows = []
-    for name in sorted(names):
-        relative = Path(name)
+    for relative, name in sorted(inputs.items(), key=lambda entry: entry[1]):
         if relative.is_absolute() or '..' in relative.parts:
             raise CandidateIntegrityError('CANDIDATE_OUTSIDE_ROOT')
         if _report_path(relative.parts) or '.git' in relative.parts:
             continue
-        if name not in tracked_names and any((p in GENERATED for p in relative.parts)):
+        if relative not in required and name not in tracked_names and any((p in GENERATED for p in relative.parts)):
             continue
-        if relative.name.casefold() in {'auth.json', 'credentials', 'credentials.json'}:
+        if relative.name.casefold() in CREDENTIAL_NAMES:
             raise CandidateIntegrityError('CANDIDATE_CREDENTIAL_PATH')
         path = project / relative
         try:
             safe(path)
         except FileNotFoundError:
+            if relative in required:
+                raise CandidateIntegrityError('CANDIDATE_INPUT_MISSING') from None
             continue
         before = path.stat()
         if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
@@ -92,7 +109,7 @@ def capture_manifest(project: Path) -> tuple[tuple[str, int, str, int], ...]:
 def assert_report_current(project: Path, report: VerificationReport) -> None:
     if not report.candidate_digest or manifest_digest(report.candidate_manifest) != report.candidate_digest:
         raise CandidateIntegrityError('CANDIDATE_IDENTITY_INVALID')
-    if capture_manifest(project) != report.candidate_manifest:
+    if capture_manifest(project, report.additional_inputs) != report.candidate_manifest:
         raise CandidateIntegrityError('VERIFICATION_STALE_OR_ARTIFACT_MISSING')
     if any((s.name == 'candidate-integrity' and s.status != 'passed' for s in report.steps)):
         raise CandidateIntegrityError('CANDIDATE_CHANGED_DURING_VERIFICATION')

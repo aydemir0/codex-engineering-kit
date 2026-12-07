@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ProjectPath,
-    [switch]$Json
+    [switch]$Json,
+    [string[]]$IncludeInput
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +28,9 @@ $CliArgs = @(
 )
 if ($Json) {
     $CliArgs += '--json'
+}
+foreach ($InputPath in $IncludeInput) {
+    $CliArgs += @('--include-input', $InputPath)
 }
 
 $AllArgs = @($LauncherArgs) + @($CliArgs)

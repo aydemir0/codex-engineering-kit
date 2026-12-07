@@ -21,10 +21,15 @@ a wrong digest and a candidate mutated during verification are rejected.
 Legacy unbound PASS reports cannot be published as verified.
 
 Input scope excludes `.git` and `.codex-kit/verification` report output. For Git
-projects, ignored untracked files are not inputs; generated untracked cache,
-dependency and build directories are also excluded. Without Git, the explicit
+projects, ignored untracked files and generated untracked directories are
+excluded by default. Repeat `--include-input RELATIVE_FILE` for non-secret
+configuration or test data that must be bound even when ignored. The PowerShell
+wrapper accepts the same paths via `-IncludeInput`. The JSON report records these
+paths in `additionalInputs`. Each explicit input must be an existing regular
+file inside the project. Credential paths, Git metadata and CEK state are
+disallowed as explicit inputs. Without Git, the explicit default
 exclusions are `.git`, `__pycache__`, `.pytest_cache`, `node_modules`, `dist`,
-`build`, and `coverage`. Ignored/build outputs are not attested artifacts.
+`build`, and `coverage`.
 Symlink/reparse inputs, hardlinked files and known credential paths fail closed.
 No file content is exported in the manifest.
 

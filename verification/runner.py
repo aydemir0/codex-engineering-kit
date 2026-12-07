@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -77,6 +78,7 @@ def report_record(report: VerificationReport) -> dict:
         "status": report.status,
         "candidateDigest": report.candidate_digest,
         "candidateManifest": list(report.candidate_manifest),
+        "additionalInputs": list(report.additional_inputs),
     }
 
 
@@ -114,12 +116,15 @@ def _report_status(
 def verify_project(
     project_path: Path | str,
     explicit_package_manager: str | None = None,
+    *,
+    additional_inputs: Sequence[str] = (),
 ) -> VerificationReport:
     project_path = Path(project_path).expanduser().resolve()
     if not project_path.is_dir():
         raise FileNotFoundError(f"Project path not found: {project_path}")
 
-    before = capture_manifest(project_path)
+    input_paths = tuple(sorted({Path(path).as_posix() for path in additional_inputs}))
+    before = capture_manifest(project_path, input_paths)
     package_manager: str | None = None
     test_families: tuple[tuple[str, str], ...] = ()
     if (project_path / "package.json").is_file():
@@ -152,7 +157,7 @@ def verify_project(
         run_git_diff_check(project_path),
     )
     try:
-        stable = capture_manifest(project_path) == before
+        stable = capture_manifest(project_path, input_paths) == before
     except (CandidateIntegrityError, OSError):
         stable = False
     steps += (VerificationStep("candidate-integrity", None, "passed" if stable else "failed",
@@ -168,6 +173,7 @@ def verify_project(
         steps=steps,
         status=_report_status(project_type, tuple(project_steps), steps, test_families),
         test_families=test_families,
+        additional_inputs=input_paths,
     )
     write_report(project_path / DEFAULT_REPORT_RELATIVE_PATH, report)
     return report

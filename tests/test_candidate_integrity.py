@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from verification.candidate import capture_manifest, assert_report_current, CandidateIntegrityError
-from verification.runner import verify_project
+from verification.runner import report_record, verify_project
 from verification.model import VerificationStep
 from verification.python_project import PythonPresetResult
 
@@ -83,3 +83,32 @@ class CandidateIntegrityTests(unittest.TestCase):
         self.assertEqual(len(before),1)
         (nested/'artifact').write_bytes(b'v2')
         self.assertNotEqual(before,capture_manifest(nested))
+
+    def test_declared_ignored_input_is_bound_to_the_report(self) -> None:
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True, capture_output=True)
+        (self.root / ".gitignore").write_text("local-settings.json\n", encoding="utf-8")
+        fixture = self.root / "local-settings.json"
+        fixture.write_bytes(b'{"fixture": 1}')
+        self.assertNotIn(fixture.name, {row[0] for row in capture_manifest(self.root)})
+
+        report = verify_project(self.root, additional_inputs=(fixture.name,))
+        self.assertEqual(report_record(report)["additionalInputs"], [fixture.name])
+        self.assertIn(fixture.name, {row[0] for row in report.candidate_manifest})
+        assert_report_current(self.root, report)
+        fixture.write_bytes(b'{"fixture": 2}')
+        with self.assertRaisesRegex(CandidateIntegrityError, "VERIFICATION_STALE"):
+            assert_report_current(self.root, report)
+        fixture.unlink()
+        with self.assertRaisesRegex(CandidateIntegrityError, "CANDIDATE_INPUT_MISSING"):
+            assert_report_current(self.root, report)
+
+    def test_declared_inputs_reject_unsafe_scope_before_running_checks(self) -> None:
+        for path, error in (
+            ("../outside.txt", "CANDIDATE_OUTSIDE_ROOT"),
+            (str(self.root / "a.txt"), "CANDIDATE_OUTSIDE_ROOT"),
+            (".git/config", "CANDIDATE_INPUT_RESERVED"),
+            (".env", "CANDIDATE_CREDENTIAL_PATH"),
+            ("missing.txt", "CANDIDATE_INPUT_MISSING"),
+        ):
+            with self.subTest(path=path), self.assertRaisesRegex(CandidateIntegrityError, error):
+                verify_project(self.root, additional_inputs=(path,))
