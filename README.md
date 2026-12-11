@@ -146,7 +146,7 @@ python scripts/cek_lifecycle.py install --repo <exported-source> --project <proj
 python scripts/cek_lifecycle.py verify --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
 ```
 
-The install command verifies the runtime layout, installs and verifies the plugin in the selected `CODEX_HOME`, and provisions `.codex/agents/reviewer.toml` into the project. It writes ownership manifests for the plugin and reviewer. The 0.155.1 path also probes its pinned Code Mode host.
+The install command verifies the runtime layout and installs the plugin in the selected `CODEX_HOME`. It checks the cached `.codex-plugin/plugin.json`, eight plugin-native skills, and `hooks/hooks.json`. It then provisions `.codex/agents/reviewer.toml` into the project and writes ownership manifests for the plugin and reviewer. The 0.155.1 path also probes its pinned Code Mode host.
 
 **Included in beta.2:** Managed lifecycle subprocesses have a bounded
 120-second default timeout, configurable using `--codex-timeout-seconds`.
