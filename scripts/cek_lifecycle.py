@@ -19,11 +19,18 @@ from typing import Any, Callable, Iterator, Mapping, Sequence
 # Preserve the documented direct-script entry point as well as module imports.
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from runtime.assurance.native_host import NativeHostError, RUNTIME_VERSION, require_complete_package, require_native_host
+from runtime.assurance.native_host import (
+    MANAGED_PLUGIN_VERSION,
+    NativeHostError,
+    RUNTIME_VERSION,
+    require_complete_package,
+    require_native_host,
+)
 from runtime.bounded_output import capture_output
 from runtime.state import reject_unsafe_state_path
 
 SUPPORTED_RUNTIME = f"codex-cli {RUNTIME_VERSION}"
+MANAGED_PLUGIN_RUNTIME = f"codex-cli {MANAGED_PLUGIN_VERSION}"
 PLUGIN_NAME = "codex-engineering-kit"
 PROJECT_ASSET = Path(".codex/agents/reviewer.toml")
 GLOBAL_STATE_NAME = "codex-engineering-kit.install.json"
@@ -202,9 +209,39 @@ def _windows_taskkill() -> str | None:
     return str(tool) if tool.is_file() else None
 
 
-def _stop_codex_tree(process: subprocess.Popen[bytes]) -> None:
+class _WindowsProcessJob:
+    def __init__(self, process: subprocess.Popen[bytes]) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+        kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+        kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+        kernel32.TerminateJobObject.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        self._kernel32 = kernel32
+        self._handle = kernel32.CreateJobObjectW(None, None)
+        # Use Popen's existing Windows process handle so a recycled PID cannot select another process.
+        if self._handle and not kernel32.AssignProcessToJobObject(self._handle, int(process._handle)):
+            self.close()
+
+    def terminate(self) -> bool:
+        return bool(self._handle and self._kernel32.TerminateJobObject(self._handle, 1))
+
+    def close(self) -> None:
+        if self._handle:
+            self._kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
+def _stop_codex_tree(process: subprocess.Popen[bytes], job: _WindowsProcessJob | None) -> None:
     """Best-effort bounded cleanup; never leave the parent waiting indefinitely."""
-    if process.poll() is None:
+    terminated_job = job is not None and job.terminate()
+    if not terminated_job and process.poll() is None:
         if os.name == "nt":
             tool = _windows_taskkill()
             if tool is not None:
@@ -250,9 +287,10 @@ def run_codex(
 ) -> CommandResult:
     """Execute one bounded native Codex CLI operation and record its exact phase."""
     timeout = _validated_timeout(float(timeout_seconds))
-    resolved = shutil.which(executable, path=env.get("PATH"))
+    resolved = executable if Path(executable).is_absolute() else shutil.which(executable, path=env.get("PATH"))
     command = [resolved or executable, *args]
     process: subprocess.Popen[bytes] | None = None
+    job: _WindowsProcessJob | None = None
     phase = _codex_phase(list(args))
     try:
         process = subprocess.Popen(
@@ -266,6 +304,8 @@ def run_codex(
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
             start_new_session=os.name != "nt",
         )
+        if os.name == "nt":
+            job = _WindowsProcessJob(process)
         output = capture_output(process, timeout, MAX_CODEX_OUTPUT_BYTES)
         if output.truncated:
             raise LifecycleCommandUncertainError(f"CODEX_CLI_OUTPUT_LIMIT: phase={phase}")
@@ -276,7 +316,7 @@ def run_codex(
         }
     except subprocess.TimeoutExpired:
         if process is not None:
-            _stop_codex_tree(process)
+            _stop_codex_tree(process, job)
         raise LifecycleTimeoutError(
             f"CODEX_CLI_TIMEOUT: phase={phase}; limit={timeout:g}s. "
             "Codex command did not finish; lifecycle success was not claimed. "
@@ -287,9 +327,12 @@ def run_codex(
         ) from None
     except OSError as exc:
         if process is not None:
-            _stop_codex_tree(process)
+            _stop_codex_tree(process, job)
             raise LifecycleCommandUncertainError(f"CODEX_CLI_OUTPUT_FAILED: phase={phase}") from exc
         raise LifecycleError("Codex executable could not be started") from exc
+    finally:
+        if job is not None:
+            job.close()
 
 
 def _checked(run: Runner, args: list[str], env: dict[str, str], label: str) -> dict[str, Any]:
@@ -310,11 +353,21 @@ def _checked(run: Runner, args: list[str], env: dict[str, str], label: str) -> d
     return payload
 
 
+def preflight_managed_runtime(executable: Path) -> str:
+    version = require_complete_package(executable)
+    if version != MANAGED_PLUGIN_VERSION:
+        require_native_host(executable)
+    return version
+
+
 def _runtime(run: Runner, env: dict[str, str]) -> None:
     result = run(["--version"], env)
     actual = str(result.get("stdout", "")).strip()
-    if result.get("returncode") != 0 or actual != SUPPORTED_RUNTIME:
-        raise LifecycleError(f"managed onboarding requires Codex CLI {RUNTIME_VERSION}; found {actual or 'unavailable'}")
+    if result.get("returncode") != 0 or actual not in (SUPPORTED_RUNTIME, MANAGED_PLUGIN_RUNTIME):
+        raise LifecycleError(
+            f"managed onboarding requires Codex CLI {RUNTIME_VERSION} or {MANAGED_PLUGIN_VERSION}; "
+            f"found {actual or 'unavailable'}"
+        )
 
 
 def _marketplaces(run: Runner, env: dict[str, str]) -> dict[str, Path]:
@@ -477,6 +530,12 @@ def _state_payloads(
 @_serialize_profile
 def install(repo: Path, project: Path, codex_home: Path, run: Runner) -> dict[str, Any]:
     _require_no_pending_update(codex_home)
+    if os.name == "nt" and (repo / ".git").exists():
+        raise LifecycleError(
+            "CEK_WINDOWS_SOURCE_EXPORT_REQUIRED: export the reviewed commit with git archive and pass "
+            "the extracted source as --repo. Codex copies .git into the Windows plugin cache. "
+            "See docs/install.md."
+        )
     env = _environment(codex_home)
     _runtime(run, env)
     name, version, marketplace = _identity(repo)
@@ -794,9 +853,6 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    runner: Runner = lambda command, env: run_codex(
-        args.codex, command, env, timeout_seconds=args.codex_timeout_seconds
-    )
     actions = {
         "install": install,
         "verify": verify,
@@ -804,12 +860,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         "uninstall": uninstall,
         "verify-clean": verify_clean,
     }
+    executable = Path(shutil.which(args.codex) or args.codex).absolute()
+
+    def runner(command: list[str], env: dict[str, str]) -> CommandResult:
+        return run_codex(str(executable), command, env, timeout_seconds=args.codex_timeout_seconds)
+
     try:
-        executable = Path(shutil.which(args.codex) or args.codex)
-        require_complete_package(executable)
-        require_native_host(executable)
+        preflight_managed_runtime(executable)
         result = actions[args.action](Path(args.repo), Path(args.project), Path(args.codex_home), runner)
-    except (LifecycleError, NativeHostError, OSError) as exc:
+    except NativeHostError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        print(
+            f"Use --codex with bin/codex.exe from a verified Windows x64 layout for Codex CLI "
+            f"{RUNTIME_VERSION} or {MANAGED_PLUGIN_VERSION}. See docs/install.md.",
+            file=sys.stderr,
+        )
+        return 1
+    except (LifecycleError, OSError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, sort_keys=True))

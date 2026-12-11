@@ -1,13 +1,30 @@
 # Current native runtime compatibility
 
-The public managed native configuration is the complete official Codex CLI
-**0.155.1 Windows x64** package described in [install.md](../install.md).
-`runtime/assurance/native_host.py:RUNTIME_VERSION` is shared by the installer
-and native guard; `release_contracts/compatibility.json:currentProductRuntime`
-declares the exact release archive, CLI and host digests. Regression tests check
-that this declaration and both public installation entry points agree.
+The Windows x64 managed plugin and project-local reviewer lifecycle supports
+the verified Codex CLI **0.173.0 npm layout** and the complete **0.155.1**
+package. The latter remains the supported runtime for CEK Code Mode workflows.
+`release_contracts/compatibility.json:currentProductRuntime` records the
+0.155.1 archive, CLI and host digests alongside the historical model-driven
+acceptance result. See [install.md](../install.md) for the executable paths.
 
-## Root cause
+## 0.173.0 managed lifecycle
+
+The 0.173.0 CLI, Code Mode host, command runner and sandbox helper match the
+individual [OpenAI release asset digests](https://api.github.com/repos/openai/codex/releases/tags/rust-v0.173.0).
+CEK also checks the npm layout manifest and the previously reviewed `rg.exe`.
+The no-login acceptance campaign passed clean install, verification, update,
+uninstall, reinstall, reviewer conflict handling and preservation of
+project-owned files. It ran from PowerShell 7.7.0 on Windows x64.
+The same version exposed all eight shipped CEK skills via a local prompt-input
+preview. Reviewer provisioning and skill discovery did not require a model call.
+
+The 0.173.0 host uses gRPC over stdio. A separate diagnostic opened a session,
+evaluated JavaScript, completed one fixed tool callback and closed the
+session without an authenticated profile or a model call. CEK's packaged
+host probe and native workflow runner remain pinned to the validated
+0.155.1 protocol and digest.
+
+## 0.155.1 runtime history
 
 The previous public installer accepted only CLI 0.153.0. The actual official npm
 installation reported that version, had its host at the supported adjacent
@@ -31,7 +48,7 @@ named single-executable archive. No global runtime or credentials need be change
 
 ## Enforcement and evidence boundaries
 
-The public lifecycle CLI requires the native preflight and all six official
+The 0.155.1 lifecycle path requires the native preflight and all six official
 package files before installation mutations. Their digests come from the
 independently verified release archive. The guard rejects unsafe paths,
 hardlinks, unknown CLI digests,

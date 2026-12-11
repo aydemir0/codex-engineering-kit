@@ -20,6 +20,7 @@ import time
 from typing import BinaryIO
 
 RUNTIME_VERSION = "0.155.1"
+MANAGED_PLUGIN_VERSION = "0.173.0"
 
 HOSTS = {
     "eba0f32c976667cb9298efafd98513e823eeda7b576a03ec658bb8be8d336316":
@@ -37,6 +38,17 @@ PACKAGE_FILES = {
     "codex-resources/codex-command-runner.exe": "0431ee03aaf7e3c2ecda92017ef2fb9750d66221917467132c2136f078924b6c",
     "codex-resources/codex-windows-sandbox-setup.exe": "a430e15894ef450ee9003459597f95b3e3db5ac1e260f662bbc5d7db4e855047",
 }
+# The four Codex executables match the publisher's individual Windows x64
+# release assets. The manifest is from the npm layout and rg matches the
+# already reviewed binary in PACKAGE_FILES.
+MANAGED_PLUGIN_PACKAGE_FILES = {
+    "codex-package.json": "46d7f3e9c3d2f2b77d3774e17bbff6d79d19055674cf369c900e0e9a49d2d0cc",
+    "bin/codex.exe": "ca2ad541683b3743e62bc3fb8b4d226bb4b88b555314e902a9851b45dd5fcaf7",
+    "bin/codex-code-mode-host.exe": "3b0da0e72c5a788c972ccbd5551ebd6fbf5888082afeeb3cd03645309ac4dfb3",
+    "codex-path/rg.exe": PACKAGE_FILES["codex-path/rg.exe"],
+    "codex-resources/codex-command-runner.exe": "22d435e7c32114b5b3a7a36e36437494bed04cc459c4360896537ddf8526726f",
+    "codex-resources/codex-windows-sandbox-setup.exe": "2502a9fa574c169dcc27fc3a9d702774f99cece88e922cc9d28ee40ee431958d",
+}
 MAX_FRAME = 65536
 CANARY = b"CEK_CODE_MODE_CAPABILITY_OK\n"
 
@@ -46,6 +58,11 @@ from runtime.diagnostics.native_failure import NativeExecutionError
 
 class NativeHostError(NativeExecutionError):
     pass
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _regular(path: Path) -> None:
@@ -93,17 +110,28 @@ def resolve_host(executable: Path) -> Path:
     return executable.with_name("codex-code-mode-host.exe")
 
 
-def require_complete_package(executable: Path) -> None:
-    """Require the reviewed managed-install package, not a launcher or partial copy."""
+def require_complete_package(executable: Path) -> str:
+    """Return the managed-install version after checking its exact Windows layout."""
     executable = executable.absolute()
     if executable.name.casefold() != "codex.exe" or executable.parent.name.casefold() != "bin":
         raise NativeHostError("CODE_MODE_RUNTIME_COMPLETE_PACKAGE_REQUIRED")
     root = executable.parent.parent
-    for relative, expected in PACKAGE_FILES.items():
+    _regular(executable)
+    cli_digest = _sha256(executable)
+    if cli_digest == PACKAGE_FILES["bin/codex.exe"]:
+        version, files = RUNTIME_VERSION, PACKAGE_FILES
+    elif cli_digest == MANAGED_PLUGIN_PACKAGE_FILES["bin/codex.exe"]:
+        version, files = MANAGED_PLUGIN_VERSION, MANAGED_PLUGIN_PACKAGE_FILES
+    else:
+        raise NativeHostError("CODE_MODE_RUNTIME_PACKAGE_DIGEST")
+    for relative, expected in files.items():
+        if relative == "bin/codex.exe":
+            continue
         path = root / relative
         _regular(path)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        if _sha256(path) != expected:
             raise NativeHostError("CODE_MODE_RUNTIME_PACKAGE_DIGEST")
+    return version
 
 
 def require_native_host(executable: Path, *, timeout_seconds: float = 10) -> dict:
@@ -114,7 +142,7 @@ def require_native_host(executable: Path, *, timeout_seconds: float = 10) -> dic
     host = resolve_host(executable)
     _regular(host)
     _regular(executable)
-    runtime_digest = hashlib.sha256(executable.read_bytes()).hexdigest()
+    runtime_digest = _sha256(executable)
     expected = HOSTS.get(runtime_digest)
     if expected is None:
         raise NativeHostError("CODE_MODE_RUNTIME_UNSUPPORTED")
@@ -145,7 +173,7 @@ def probe_host(host: Path, *, expected_sha256: str, timeout_seconds: float = 10)
     deadline = time.monotonic() + timeout_seconds
     host = host.absolute()
     _regular(host)
-    host_digest = hashlib.sha256(host.read_bytes()).hexdigest()
+    host_digest = _sha256(host)
     if host_digest != expected_sha256:
         raise NativeHostError("CODE_MODE_HOST_DIGEST")
     transcript: list[dict] = []
@@ -294,7 +322,7 @@ def probe_host(host: Path, *, expected_sha256: str, timeout_seconds: float = 10)
             if not process.stdin.closed:
                 process.stdin.close()
     _regular(host)
-    if hashlib.sha256(host.read_bytes()).hexdigest() != host_digest:
+    if _sha256(host) != host_digest:
         raise NativeHostError("CODE_MODE_HOST_CHANGED")
     return {"hostSHA256": host_digest, "protocolVersion": 1, "evaluation": "PASS",
             "toolInvocation": "PASS", "artifactVerification": "PASS", "toolCalls": calls,

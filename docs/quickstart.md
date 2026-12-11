@@ -15,10 +15,10 @@ From its repository root, follow the exact download, archive checksum and
 Windows `tar` commands in [install.md](install.md). Keep `$CekCodex` pointing to
 that package's `bin/codex.exe`.
 
-Choose new paths outside the source checkout. The local marketplace snapshots
-its source; nesting CODEX_HOME under that source would copy live cache state into
-itself. CEK rejects overlapping source/profile roots. Keep the source checkout
-free of private or ignored local state. These commands refuse existing directories:
+Choose new paths outside the source checkout. Exporting the reviewed commit
+keeps Git metadata and ignored files out of the marketplace cache. CEK rejects
+overlapping marketplace source and CODEX_HOME paths. These commands refuse an
+existing working directory:
 
 ```powershell
 $CekRepo = (Get-Location).Path
@@ -27,13 +27,19 @@ if (Test-Path -LiteralPath $CekLocal) { throw 'Choose a new disposable directory
 New-Item -ItemType Directory -Path $CekLocal | Out-Null
 $CekProfile = Join-Path $CekLocal 'profile'
 $CekProject = Join-Path $CekLocal 'task'
-New-Item -ItemType Directory -Path $CekProfile | Out-Null
+$CekSource = Join-Path $CekLocal 'source'
+$CekSourceArchive = Join-Path $CekLocal 'source.tar'
+New-Item -ItemType Directory -Path $CekProfile, $CekSource | Out-Null
+git -C $CekRepo archive --format=tar --output=$CekSourceArchive HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Unable to export the reviewed source' }
+tar -xf $CekSourceArchive -C $CekSource
+if ($LASTEXITCODE -ne 0) { throw 'Unable to extract the reviewed source' }
 Copy-Item -LiteralPath (Join-Path $CekRepo 'tests/fixtures/representative-workflow') -Destination $CekProject -Recurse
 Set-Content -LiteralPath (Join-Path $CekProject 'foreign-owner.txt') -Value 'PRESERVE_THIS_FILE' -Encoding ascii
 $env:CODEX_HOME = $CekProfile
-python -B scripts/cek_lifecycle.py install --project $CekProject --codex-home $CekProfile --codex $CekCodex
+python -B scripts/cek_lifecycle.py install --repo $CekSource --project $CekProject --codex-home $CekProfile --codex $CekCodex
 if ($LASTEXITCODE -ne 0) { throw 'Installation failed; retain the output and stop.' }
-python -B scripts/cek_lifecycle.py verify --project $CekProject --codex-home $CekProfile --codex $CekCodex
+python -B scripts/cek_lifecycle.py verify --repo $CekSource --project $CekProject --codex-home $CekProfile --codex $CekCodex
 if ($LASTEXITCODE -ne 0) { throw 'Installed ownership/content check failed.' }
 # The managed verify above already enumerates plugins.
 # Avoid a redundant, unbounded direct: & $CekCodex plugin list --json
