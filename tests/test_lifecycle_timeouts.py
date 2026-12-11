@@ -159,13 +159,14 @@ class LifecycleTimeoutTests(unittest.TestCase):
             f"subprocess.Popen([sys.executable, '-c', {child!r}])\n"
             "time.sleep(6)\n"
         )
-        if os.name == "nt":
-            cleanup_denied = patch("scripts.cek_lifecycle._windows_taskkill", return_value=None)
-        else:
-            cleanup_denied = patch("scripts.cek_lifecycle.os.killpg", side_effect=PermissionError)
-
         start = time.monotonic()
-        with cleanup_denied, self.assertRaisesRegex(LifecycleError, "CODEX_CLI_TIMEOUT"):
+        with contextlib.ExitStack() as cleanup_denied:
+            if os.name == "nt":
+                cleanup_denied.enter_context(patch("scripts.cek_lifecycle._WindowsProcessJob.terminate", return_value=False))
+                cleanup_denied.enter_context(patch("scripts.cek_lifecycle._windows_taskkill", return_value=None))
+            else:
+                cleanup_denied.enter_context(patch("scripts.cek_lifecycle.os.killpg", side_effect=PermissionError))
+            cleanup_denied.enter_context(self.assertRaisesRegex(LifecycleError, "CODEX_CLI_TIMEOUT"))
             run_codex(sys.executable, ["-c", parent], os.environ, timeout_seconds=0.8)
         elapsed = time.monotonic() - start
 
@@ -317,6 +318,24 @@ class LifecycleTimeoutTests(unittest.TestCase):
         self.assertTrue(spawned.exists(), "fixture must actually start a grandchild")
         time.sleep(2.4)
         self.assertFalse((self.root / "child-survived").exists(), "child of timed-out CLI must be terminated")
+
+    @unittest.skipUnless(os.name == "nt", "Windows descendant cleanup uses a Job Object")
+    def test_windows_timeout_stops_child_when_parent_already_exited(self) -> None:
+        ready = self.root / "ready"
+        survived = self.root / "survived"
+        child = (
+            f"from pathlib import Path; import time; Path({str(ready)!r}).touch();"
+            f"time.sleep(2); Path({str(survived)!r}).touch()"
+        )
+        parent = (
+            "import subprocess, sys, time;"
+            f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(0.2)"
+        )
+        with self.assertRaisesRegex(LifecycleError, "CODEX_CLI_TIMEOUT"):
+            run_codex(sys.executable, ["-c", parent], os.environ, timeout_seconds=0.8)
+        self.assertTrue(ready.exists())
+        time.sleep(2)
+        self.assertFalse(survived.exists())
 
 
 if __name__ == "__main__":

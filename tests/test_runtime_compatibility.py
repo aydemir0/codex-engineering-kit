@@ -1,5 +1,7 @@
 """Runtime identity contract tests; fake binaries never execute."""
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -34,8 +36,8 @@ class RuntimeCompatibilityTests(unittest.TestCase):
         self.assertEqual(native_host.RUNTIME_VERSION, "0.155.1")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         install = (ROOT / "docs/install.md").read_text(encoding="utf-8")
-        self.assertIn("requires Python 3.11+ and exactly Codex CLI 0.155.1", readme)
-        self.assertIn("supports exactly Codex CLI 0.155.1", install)
+        self.assertIn("0.155.1 for Code Mode", readme)
+        self.assertIn("0.173.0 for managed plugin and reviewer operations", install)
         for text in (readme, install):
             for line in text.splitlines():
                 if line.startswith("python scripts/cek_lifecycle.py "):
@@ -137,9 +139,75 @@ class RuntimeCompatibilityTests(unittest.TestCase):
             with self.assertRaisesRegex(native_host.NativeHostError, "PACKAGE_DIGEST"):
                 native_host.require_complete_package(exe)
 
+    def test_complete_package_does_not_read_entire_executable_into_memory(self):
+        exe = self.root / "package/bin/codex.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"approved executable fixture")
+        expected = hashlib.sha256(exe.read_bytes()).hexdigest()
+        with patch.dict(native_host.PACKAGE_FILES, {"bin/codex.exe": expected}, clear=True), \
+             patch.object(Path, "read_bytes", side_effect=AssertionError("whole-file read")):
+            native_host.require_complete_package(exe)
+
+    def test_managed_commands_execute_only_the_preflighted_path(self):
+        profile = self.root / "profile"
+        project = self.root / "project"
+        profile.mkdir()
+        project.mkdir()
+
+        def verify_project(repo, project, home, run):
+            run(["--version"], {"CODEX_HOME": str(home)})
+            return {"status": "verified"}
+
+        with patch.object(cek_lifecycle.shutil, "which", return_value=str(self.exe)), \
+             patch.object(cek_lifecycle, "require_complete_package") as package, \
+             patch.object(cek_lifecycle, "require_native_host") as host, \
+             patch.object(cek_lifecycle, "run_codex") as command, \
+             patch.object(cek_lifecycle, "verify", side_effect=verify_project), redirect_stdout(io.StringIO()):
+            result = cek_lifecycle.main([
+                "verify", "--project", str(project), "--codex-home", str(profile), "--codex", "codex",
+            ])
+        self.assertEqual(result, 0)
+        package.assert_called_once_with(self.exe)
+        host.assert_called_once_with(self.exe)
+        command.assert_called_once_with(
+            str(self.exe), ["--version"], {"CODEX_HOME": str(profile)},
+            timeout_seconds=cek_lifecycle.DEFAULT_CODEX_TIMEOUT_SECONDS,
+        )
+
+    def test_incompatible_runtime_reports_how_to_find_the_approved_binary(self):
+        error = io.StringIO()
+        with patch.object(cek_lifecycle, "require_complete_package",
+                          side_effect=native_host.NativeHostError("CODE_MODE_RUNTIME_PACKAGE_DIGEST")), \
+             redirect_stderr(error):
+            result = cek_lifecycle.main(["install", "--project", str(self.root), "--codex", str(self.exe)])
+        self.assertEqual(result, 1)
+        self.assertIn("CODE_MODE_RUNTIME_PACKAGE_DIGEST", error.getvalue())
+        self.assertIn("--codex", error.getvalue())
+        self.assertIn("docs/install.md", error.getvalue())
+
     def test_launcher_is_not_a_verified_native_package(self):
         with self.assertRaisesRegex(native_host.NativeHostError, "COMPLETE_PACKAGE_REQUIRED"):
             native_host.require_complete_package(self.root / "codex.cmd")
+
+    def test_managed_plugin_layout_does_not_enter_legacy_code_mode(self):
+        package = self.root / "current-package"
+        hashes = {}
+        for relative in native_host.MANAGED_PLUGIN_PACKAGE_FILES:
+            path = package / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(relative.encode())
+            hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+        exe = package / "bin/codex.exe"
+        with patch.dict(native_host.MANAGED_PLUGIN_PACKAGE_FILES, hashes, clear=True), \
+             patch.object(native_host.subprocess, "run") as invoke:
+            self.assertEqual(cek_lifecycle.preflight_managed_runtime(exe), native_host.MANAGED_PLUGIN_VERSION)
+            with self.assertRaisesRegex(native_host.NativeHostError, "RUNTIME_UNSUPPORTED"):
+                native_host.require_native_host(exe)
+
+            (package / "codex-package.json").write_bytes(b"changed manifest")
+            with self.assertRaisesRegex(native_host.NativeHostError, "PACKAGE_DIGEST"):
+                cek_lifecycle.preflight_managed_runtime(exe)
+            invoke.assert_not_called()
 
 
 if __name__ == "__main__":

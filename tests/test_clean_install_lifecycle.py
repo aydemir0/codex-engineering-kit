@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import stat
 import tempfile
@@ -218,6 +219,18 @@ class CleanInstallLifecycleTests(unittest.TestCase):
 
         self.assertEqual(codex.calls, [["--version"]])
         self.assertEqual(target.read_text(encoding="utf-8"), "user-owned")
+
+    @unittest.skipUnless(os.name == "nt", "Windows plugin cache uses Windows file attributes")
+    def test_windows_install_requires_source_without_git_directory(self) -> None:
+        (self.repo / ".git").mkdir()
+        native = Mock()
+
+        with self.assertRaisesRegex(LifecycleError, "CEK_WINDOWS_SOURCE_EXPORT_REQUIRED"):
+            install(self.repo, self.project, self.home, native)
+
+        native.assert_not_called()
+        self.assertFalse(self.home.exists())
+        self.assertFalse((self.project / cek_lifecycle.PROJECT_STATE).exists())
 
     def test_verify_rejects_changed_hook_manifest_and_runtime_files(self) -> None:
         codex = FakeCodex()
