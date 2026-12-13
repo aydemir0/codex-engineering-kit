@@ -1,6 +1,6 @@
 # CEK managed lifecycle
 
-The current managed native path supports exactly Codex CLI 0.155.1 and Python 3.11+ on Windows x64, using the complete official package below. This aligns onboarding with CEK's digest-pinned Code Mode host. Older 0.153.0 lifecycle observations remain historical evidence, not the current installation requirement.
+CEK requires Python 3.11+ on Windows x64. Use Codex CLI 0.173.0 for managed plugin and reviewer operations, or the complete official 0.155.1 package for Code Mode workflows. Older 0.153.0 lifecycle observations remain historical evidence.
 
 ## Pinned public runtime setup (PowerShell)
 
@@ -10,8 +10,6 @@ user-owned runtime directory. The complete package includes `bin/codex.exe`,
 Do not substitute the single-executable archive or an npm launcher for this
 configuration. Do not replace a normal installation or copy an existing profile.
 Keep runtime, task and profile directories outside the CEK source checkout.
-The local marketplace snapshots the source directory; install only from a fresh
-public checkout, with no ignored private files or local profiles beneath it.
 
 ```powershell
 $CekRuntime = Join-Path $env:LOCALAPPDATA 'CEK-Diagnostic/runtime-0.155.1'
@@ -39,8 +37,32 @@ verifies exact canary bytes. It performs no login, model call or Codex shell tas
 
 ## Managed installation
 
+### Export the marketplace source on Windows
+
+From the reviewed CEK checkout, export the commit you intend to install.
+Codex copies the local marketplace source into its cache. A Git checkout
+can put read-only Git object files into that cache and prevent Codex from
+removing the plugin on Windows. The export contains only tracked files and
+keeps Git metadata, ignored files and local profiles out of the cache.
+
+~~~powershell
+$CekCommit = git rev-parse --verify HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the reviewed source commit' }
+$CekExportRoot = Join-Path $env:LOCALAPPDATA ('CEK-Diagnostic/source-' + [guid]::NewGuid().ToString('N'))
+$CekSource = Join-Path $CekExportRoot 'source'
+$CekSourceArchive = Join-Path $CekExportRoot 'source.tar'
+New-Item -ItemType Directory -Path $CekSource -Force | Out-Null
+git archive --format=tar --output=$CekSourceArchive $CekCommit
+if ($LASTEXITCODE -ne 0) { throw 'Unable to export the reviewed source' }
+tar -xf $CekSourceArchive -C $CekSource
+if ($LASTEXITCODE -ne 0) { throw 'Unable to extract the reviewed source' }
+~~~
+
+### Run the lifecycle
+
 Run all commands from the CEK repository root and pass the same project,
-runtime and intentionally isolated profile each time. `<project-root>` and
+exported source, runtime and intentionally isolated profile each time. Keep
+the export path until uninstall is complete. `<project-root>` and
 `<isolated-profile>` must exist before CLI calls. Create a new empty profile with
 `New-Item -ItemType Directory -Path <isolated-profile>`; do not copy another profile.
 The source checkout and CODEX_HOME must not overlap in either direction;
@@ -51,11 +73,11 @@ See the [complete quickstart](quickstart.md) for safe path preparation.
 No authentication is needed for installation or the host probe.
 
 ```text
-python scripts/cek_lifecycle.py install --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py verify --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py update --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py uninstall --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py verify-clean --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py install --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py verify --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py update --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py uninstall --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py verify-clean --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
 ```
 
 Use `--codex-home <path>` only when intentionally managing a non-default Codex profile. The lifecycle never copies `auth.json`, credentials, normal-profile configuration, or user-private skills.
@@ -75,8 +97,11 @@ Output is drained as the CLI runs. A stream exceeding 1 MiB yields
 uncertain. Inspect the isolated profile before retrying.
 
 On timeout, CEK attempts to terminate the child process tree within a short
-cleanup window. Descendants may continue running if the operating system
-denies cleanup. CEK does not wait for those processes to close their output.
+cleanup window. On Windows, CEK attaches the child to a Job Object after launch
+when allowed, so descendants holding output open can be stopped after the
+parent exits. If Windows denies this, CEK tries its existing cleanup path for a
+live parent. Descendants may continue running when the operating system denies
+cleanup. CEK does not wait for those processes to close their output.
 Existing managed-state manifests and user-owned files are preserved. **A native
 command may already have partially modified Codex's plugin state.** On a
 timeout during an uncertain native mutation, CEK does not perform automatic
@@ -104,6 +129,24 @@ The public CLI preflights the approved binary/host pair and matching version
 before lifecycle writes. An unsupported, modified or incomplete runtime fails
 closed. Use the reported reason code; do not disable the guard or self-approve
 new hashes. Alternative OS/architecture packages are not claimed by this setup.
+
+## Managed plugin setup with Codex CLI 0.173.0
+
+The managed lifecycle accepts the exact Windows x64 0.173.0 npm layout. If you
+already have it installed in the default Windows npm location, select its real
+executable in PowerShell:
+
+~~~powershell
+$CekCodex = Join-Path $env:APPDATA 'npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe'
+if (-not (Test-Path -LiteralPath $CekCodex -PathType Leaf)) { throw 'Set $CekCodex to the actual 0.173.0 npm layout executable' }
+~~~
+
+Pass `$CekCodex` as `--codex` in the [managed lifecycle commands](#run-the-lifecycle).
+CEK checks the exact digests of the CLI, Code Mode host, two Windows helpers,
+`rg.exe` and the layout manifest before changing the profile. The four Codex
+executables match the [official release asset digests](https://api.github.com/repos/openai/codex/releases/tags/rust-v0.173.0).
+Version 0.173.0 uses a gRPC Code Mode host. CEK's Code Mode execution and
+capability probe still require the pinned 0.155.1 runtime.
 
 ## Ownership contract
 

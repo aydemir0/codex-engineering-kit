@@ -139,14 +139,14 @@ git clone https://github.com/aydemir0/codex-engineering-kit.git
 cd codex-engineering-kit
 ```
 
-The supported managed onboarding path requires Python 3.11+ and exactly Codex CLI 0.155.1 from the complete official Windows x64 package. Follow [the pinned runtime setup](docs/install.md) first; an npm launcher or a single downloaded CLI executable is not this validated native configuration. Create a new empty profile and disposable project as shown in the quickstart. Run from the repository root and explicitly select that profile and the project that should receive the shipped project-local reviewer:
+Managed onboarding requires Python 3.11+ and a verified Windows x64 Codex CLI layout. Use 0.173.0 for managed plugin and reviewer operations, or 0.155.1 for Code Mode workflows. Follow [the runtime setup](docs/install.md) first. Create a new empty profile and disposable project as shown in the quickstart. [Export the reviewed commit](docs/install.md#export-the-marketplace-source-on-windows) so Git metadata stays out of the Windows plugin cache. Run from the checkout and pass the export, profile, and project explicitly.
 
 ```text
-python scripts/cek_lifecycle.py install --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py verify --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py install --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py verify --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
 ```
 
-The install command preflights the approved runtime/host pair, registers the repository-local marketplace when needed, installs the native plugin into the selected `CODEX_HOME`, verifies the cached `.codex-plugin/plugin.json`, eight plugin-native skills, and `hooks/hooks.json`, and provisions `.codex/agents/reviewer.toml` into the project. It writes two ownership manifests: `$CODEX_HOME/codex-engineering-kit.install.json` for the managed plugin and `<project>/.codex/codex-engineering-kit.install.json` for the managed reviewer.
+The install command verifies the runtime layout and installs the plugin in the selected `CODEX_HOME`. It checks the cached `.codex-plugin/plugin.json`, eight plugin-native skills, and `hooks/hooks.json`. It then provisions `.codex/agents/reviewer.toml` into the project and writes ownership manifests for the plugin and reviewer. The 0.155.1 path also probes its pinned Code Mode host.
 
 **Included in beta.2:** Managed lifecycle subprocesses have a bounded
 120-second default timeout, configurable using `--codex-timeout-seconds`.
@@ -164,10 +164,10 @@ The reviewer is a Codex-native **project-local** agent. It is not a plugin-nativ
 Update, verify again, and uninstall with the same project and `CODEX_HOME`:
 
 ```text
-python scripts/cek_lifecycle.py update --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py verify --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py uninstall --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
-python scripts/cek_lifecycle.py verify-clean --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py update --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py verify --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py uninstall --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
+python scripts/cek_lifecycle.py verify-clean --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
 ```
 
 The lifecycle refuses a pre-existing reviewer, a marketplace name bound to another checkout, modified managed content, an unsupported CLI version, and incomplete ownership state. Update replaces only hash-matched CEK-owned content. Uninstall delegates plugin/cache removal to Codex, removes a marketplace only when this lifecycle added it, removes the project-local reviewer only when its ownership hash still matches, and preserves unrelated or modified user files. The managed path does not copy `auth.json`, credentials, normal-profile configuration, or user-private skills.
