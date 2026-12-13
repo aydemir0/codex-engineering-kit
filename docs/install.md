@@ -1,6 +1,6 @@
 # CEK managed lifecycle
 
-CEK requires Python 3.11+ on Windows x64. Use Codex CLI 0.173.0 for managed plugin and reviewer operations, or the complete official 0.155.1 package for Code Mode workflows. Older 0.153.0 lifecycle observations remain historical evidence.
+CEK requires Python 3.11+ on Windows x64. It supports Codex CLI 0.173.0 for managed plugin and reviewer operations. The 0.173.0 Code Mode preflight uses Node.js 22 or later. The complete official 0.155.1 package uses the existing Python host probe. Older 0.153.0 lifecycle observations remain historical evidence.
 
 ## Pinned public runtime setup (PowerShell)
 
@@ -145,8 +145,21 @@ Pass `$CekCodex` as `--codex` in the [managed lifecycle commands](#run-the-lifec
 CEK checks the exact digests of the CLI, Code Mode host, two Windows helpers,
 `rg.exe` and the layout manifest before changing the profile. The four Codex
 executables match the [official release asset digests](https://api.github.com/repos/openai/codex/releases/tags/rust-v0.173.0).
-Version 0.173.0 uses a gRPC Code Mode host. CEK's Code Mode execution and
-capability probe still require the pinned 0.155.1 runtime.
+
+### Code Mode host preflight on 0.173.0
+
+With Node.js 22 or later on PATH, run the following from the CEK checkout:
+
+~~~powershell
+python -B -m scripts.acceptance.native_host_probe --codex $CekCodex
+~~~
+
+The probe verifies the complete npm layout and the CLI banner before opening
+the host over gRPC on stdio. A verified result includes one JavaScript
+evaluation, one fixed tool callback, the canary digest, and a clean exit.
+The probe uses a disposable directory and requires no account or model call.
+See [runtime compatibility](verification/runtime-compatibility.md#authenticated-windows-task-smoke)
+for the separately recorded authenticated 0.173.0 task smoke.
 
 ## Ownership contract
 

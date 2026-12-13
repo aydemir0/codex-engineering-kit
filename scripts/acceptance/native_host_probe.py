@@ -1,4 +1,4 @@
-"""Non-counted native host check; never starts Codex, login, or a model call."""
+"""Check the pinned native host without signing in or calling a model."""
 from __future__ import annotations
 
 import argparse

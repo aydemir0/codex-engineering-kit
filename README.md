@@ -139,7 +139,7 @@ git clone https://github.com/aydemir0/codex-engineering-kit.git
 cd codex-engineering-kit
 ```
 
-Managed onboarding requires Python 3.11+ and a verified Windows x64 Codex CLI layout. Use 0.173.0 for managed plugin and reviewer operations, or 0.155.1 for Code Mode workflows. Follow [the runtime setup](docs/install.md) first. Create a new empty profile and disposable project as shown in the quickstart. [Export the reviewed commit](docs/install.md#export-the-marketplace-source-on-windows) so Git metadata stays out of the Windows plugin cache. Run from the checkout and pass the export, profile, and project explicitly.
+Managed onboarding requires Python 3.11+ and a verified Windows x64 Codex CLI layout. The 0.173.0 Code Mode preflight also requires Node.js 22 or later. Follow [the runtime setup](docs/install.md) first. Create a new empty profile and disposable project as shown in the quickstart. [Export the reviewed commit](docs/install.md#export-the-marketplace-source-on-windows) so Git metadata stays out of the Windows plugin cache. Run from the checkout and pass the export, profile, and project explicitly.
 
 ```text
 python scripts/cek_lifecycle.py install --repo <exported-source> --project <project-root> --codex-home <isolated-profile> --codex <runtime>/bin/codex.exe
