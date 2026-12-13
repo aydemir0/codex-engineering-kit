@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, feat/initial-architecture, feat/codex-native-plugin-v0.2, feat/v1-core-workflow]
   pull_request:
-    branches: [main, codex/windows-0173-managed-lifecycle]
+    branches: [main]
 
 permissions:
   contents: read
