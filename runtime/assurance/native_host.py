@@ -213,23 +213,39 @@ def probe_grpc_host(host: Path, *, expected_sha256: str, timeout_seconds: float)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise NativeHostError("CODE_MODE_HOST_TIMEOUT")
-        # Let the driver stop and reap the host before terminating the driver.
-        probe_ms = max(1, int((remaining - 0.5) * 1000))
+        env = _probe_environment(root)
         try:
-            result = subprocess.run([str(node), str(driver), str(host), str(probe_ms)],
-                                    cwd=root, env=_probe_environment(root), capture_output=True,
-                                    check=False, timeout=remaining)
+            process = subprocess.Popen([str(host), "--listen", "grpc+stdio://"], cwd=root, env=env,
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            raise NativeHostError("CODE_MODE_HOST_START_FAILED") from error
+        try:
+            result = subprocess.run([str(node), str(driver)], cwd=root, env=env,
+                                    stdin=process.stdout, stdout=process.stdin, stderr=subprocess.PIPE,
+                                    check=False, timeout=max(0.001, deadline - time.monotonic()))
+            reason = result.stderr.strip()
+            if result.returncode != 0:
+                if re.fullmatch(rb"CODE_MODE_HOST_[A-Z_]{1,64}", reason):
+                    raise NativeHostError(reason.decode("ascii"))
+                raise NativeHostError("CODE_MODE_HOST_PROTOCOL_FAILED")
+            process.stdin.close()
+            if process.wait(timeout=max(0.001, deadline - time.monotonic())) != 0:
+                raise NativeHostError("CODE_MODE_HOST_EXIT_FAILED")
         except subprocess.TimeoutExpired as error:
             raise NativeHostError("CODE_MODE_HOST_TIMEOUT") from error
         except OSError as error:
             raise NativeHostError("CODE_MODE_HOST_START_FAILED") from error
-        if result.returncode != 0:
-            reason = result.stderr.strip()
-            if re.fullmatch(rb"CODE_MODE_HOST_[A-Z_]{1,64}", reason):
-                raise NativeHostError(reason.decode("ascii"))
-            raise NativeHostError("CODE_MODE_HOST_PROTOCOL_FAILED")
+        finally:
+            process.stdin.close()
+            process.stdout.close()
+            if process.poll() is None:
+                try:
+                    process.kill()
+                    process.wait(timeout=1)
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    raise NativeHostError("CODE_MODE_HOST_SHUTDOWN_FAILED") from error
         canary = root / "canary.txt"
-        if result.stdout.strip() != b"PASS" or not canary.is_file():
+        if reason != b"PASS" or not canary.is_file():
             raise NativeHostError("CODE_MODE_HOST_ARTIFACT_FAILED")
         _regular(canary)
         if canary.stat().st_size != len(CANARY) or canary.read_bytes() != CANARY:

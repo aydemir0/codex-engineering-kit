@@ -1,10 +1,9 @@
 // Bounded capability probe for the Codex 0.173.0 CodeModeHost service.
-// The host is digest-checked by the Python caller. This client uses only
+// The Python caller starts the digest-checked host and connects its pipes. This client uses only
 // stdio, two fixed JavaScript cells and one fixed diagnostic callback.
 'use strict';
 
-const { spawn } = require('node:child_process');
-const { writeFileSync } = require('node:fs');
+const { writeFileSync, writeSync } = require('node:fs');
 const { connect } = require('node:http2');
 const { Duplex } = require('node:stream');
 const { TextDecoder } = require('node:util');
@@ -238,36 +237,25 @@ async function verifySession(client, abort) {
 }
 
 async function main() {
-  const [, , host, milliseconds] = process.argv;
   requireCondition(Number(process.versions.node.split('.')[0]) >= 22, 'CODE_MODE_HOST_NODE_UNSUPPORTED');
-  const timeout = Number(milliseconds);
-  requireCondition(Number.isInteger(timeout) && timeout > 0 && timeout <= 30000, 'CODE_MODE_HOST_INVALID_TIMEOUT');
   const abort = deferred();
-  const child = spawn(host, ['--listen', 'grpc+stdio://'], {
-    windowsHide: true,
-    stdio: ['pipe', 'pipe', 'ignore'],
-  });
-  child.once('error', () => abort.reject(new Error('CODE_MODE_HOST_START_FAILED')));
-  const exited = new Promise((resolve) => child.once('close', resolve));
-  const transport = Duplex.from({ readable: child.stdout, writable: child.stdin });
+  const transport = Duplex.from({ readable: process.stdin, writable: process.stdout });
   const client = connect('http://localhost', { createConnection: () => transport });
   client.on('error', abort.reject);
-  const timer = setTimeout(() => abort.reject(new Error('CODE_MODE_HOST_TIMEOUT')), timeout);
   try {
     await Promise.race([verifySession(client, abort), abort.promise]);
-    client.close();
-    requireCondition(await Promise.race([exited, abort.promise]) === 0, 'CODE_MODE_HOST_EXIT_FAILED');
-    process.stdout.write('PASS\n');
   } finally {
-    clearTimeout(timer);
     client.destroy();
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await exited;
   }
 }
 
-main().catch((error) => {
+// Exit explicitly after reporting the result. On Windows the inherited input
+// pipe can stay readable until Python closes the host's input and reaps it.
+main().then(() => {
+  writeSync(2, 'PASS\n');
+  process.exit(0);
+}, (error) => {
   const code = /^CODE_MODE_HOST_[A-Z_]+$/.test(error.message) ? error.message : 'CODE_MODE_HOST_PROTOCOL_FAILED';
-  process.stderr.write(code + '\n');
-  process.exitCode = 1;
+  writeSync(2, code + '\n');
+  process.exit(1);
 });

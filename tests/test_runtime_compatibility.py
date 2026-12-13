@@ -226,36 +226,52 @@ class RuntimeCompatibilityTests(unittest.TestCase):
         def run(command, **options):
             self.assertEqual(command[0], str(node))
             self.assertEqual(Path(command[1]).name, "native_host_grpc.cjs")
+            self.assertEqual(len(command), 2)
+            self.assertIs(options["stdin"], launch.return_value.stdout)
+            self.assertIs(options["stdout"], launch.return_value.stdin)
             self.assertNotIn("NODE_OPTIONS", options["env"])
             self.assertNotIn("OPENAI_API_KEY", options["env"])
             cwd = options["cwd"]
             self.assertEqual(options["env"]["CODEX_HOME"], str(cwd / "unused-profile"))
             (cwd / "canary.txt").write_bytes(native_host.CANARY)
-            return subprocess.CompletedProcess(command, 0, b"PASS\n", b"")
+            return subprocess.CompletedProcess(command, 0, None, b"PASS\n")
 
         with patch.object(native_host.os, "get_exec_path", return_value=[str(self.root)]), \
              patch.dict(native_host.os.environ, {"NODE_OPTIONS": "hostile", "OPENAI_API_KEY": "fixture"}), \
+             patch.object(native_host.subprocess, "Popen") as launch, \
              patch.object(native_host.subprocess, "run", side_effect=run):
+            launch.return_value.wait.return_value = 0
             result = native_host.probe_grpc_host(self.host, expected_sha256=self.host_sha, timeout_seconds=5)
+        self.assertEqual(launch.call_args.args[0], [str(self.host), "--listen", "grpc+stdio://"])
+        self.assertNotIn("OPENAI_API_KEY", launch.call_args.kwargs["env"])
+        launch.return_value.wait.assert_called_once()
         self.assertEqual(result["cleanShutdown"], "PASS")
         self.assertFalse(result["modelInvoked"])
 
     def test_grpc_probe_reports_timeout_without_accepting_evidence(self):
         node = self.root / ("node.exe" if native_host.os.name == "nt" else "node")
         node.touch()
-        timed_out = subprocess.CompletedProcess([], 1, b"", b"CODE_MODE_HOST_TIMEOUT\n")
         with patch.object(native_host.os, "get_exec_path", return_value=[str(self.root)]), \
-             patch.object(native_host.subprocess, "run", return_value=timed_out), \
-             self.assertRaisesRegex(native_host.NativeHostError, "CODE_MODE_HOST_TIMEOUT"):
-            native_host.probe_grpc_host(self.host, expected_sha256=self.host_sha, timeout_seconds=5)
+             patch.object(native_host.subprocess, "Popen") as launch, \
+             patch.object(native_host.subprocess, "run", side_effect=subprocess.TimeoutExpired([], 5)):
+            process = launch.return_value
+            process.poll.return_value = None
+            with self.assertRaisesRegex(native_host.NativeHostError, "CODE_MODE_HOST_TIMEOUT"):
+                native_host.probe_grpc_host(self.host, expected_sha256=self.host_sha, timeout_seconds=5)
+        process.stdin.close.assert_called_once_with()
+        process.stdout.close.assert_called_once_with()
+        process.kill.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=1)
 
     def test_grpc_probe_rejects_success_output_without_canary(self):
         node = self.root / ("node.exe" if native_host.os.name == "nt" else "node")
         node.touch()
-        false_success = subprocess.CompletedProcess([], 0, b"PASS\n", b"")
+        false_success = subprocess.CompletedProcess([], 0, None, b"PASS\n")
         with patch.object(native_host.os, "get_exec_path", return_value=[str(self.root)]), \
+             patch.object(native_host.subprocess, "Popen") as launch, \
              patch.object(native_host.subprocess, "run", return_value=false_success), \
              self.assertRaisesRegex(native_host.NativeHostError, "CODE_MODE_HOST_ARTIFACT_FAILED"):
+            launch.return_value.wait.return_value = 0
             native_host.probe_grpc_host(self.host, expected_sha256=self.host_sha, timeout_seconds=5)
 
 
