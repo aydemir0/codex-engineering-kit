@@ -6,7 +6,12 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from .model import CleanupDisposition
-from runtime.assurance.native_host import NativeHostError, require_native_host
+from runtime.assurance.native_host import (
+    MANAGED_PLUGIN_VERSION,
+    RUNTIME_VERSION,
+    NativeHostError,
+    require_native_host,
+)
 
 
 from runtime.diagnostics.native_failure import NativeExecutionError, validate_result
@@ -16,14 +21,14 @@ class NativeWorkflowError(NativeExecutionError):
     pass
 
 
-def build_exec_command(executable: Path, prompt: str) -> list[str]:
+def build_exec_command(executable: Path, prompt: str, *, runtime_version: str = RUNTIME_VERSION) -> list[str]:
     if not prompt.strip():
         raise NativeWorkflowError("native workflow prompt is empty")
     return [
         str(executable.resolve(strict=True)),
         "exec",
         "--enable",
-        "worktrees",
+        "code_mode" if runtime_version == MANAGED_PLUGIN_VERSION else "worktrees",
         "--worktree",
         "--approve-for-me",
         "--json",
@@ -43,7 +48,7 @@ def run_native(
         raise NativeWorkflowError("native workflow timeout must be positive")
     start = time.monotonic()
     try:
-        require_native_host(executable, timeout_seconds=min(timeout_seconds, 10))
+        runtime = require_native_host(executable, timeout_seconds=min(timeout_seconds, 10))
     except NativeHostError as error:
         raise NativeWorkflowError(str(error)) from error
     remaining = timeout_seconds - (time.monotonic() - start)
@@ -51,7 +56,8 @@ def run_native(
         raise NativeWorkflowError("CODE_MODE_HOST_TIMEOUT")
     try:
         result = subprocess.run(
-            build_exec_command(executable, prompt), cwd=project, env=env,
+            build_exec_command(executable, prompt, runtime_version=runtime.get("runtimeVersion", RUNTIME_VERSION)),
+            cwd=project, env=env,
             capture_output=True, shell=False, check=False, timeout=remaining,
         )
         # Decode on the calling thread: Windows subprocess reader threads can

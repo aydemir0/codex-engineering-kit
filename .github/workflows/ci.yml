@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, feat/initial-architecture, feat/codex-native-plugin-v0.2, feat/v1-core-workflow]
   pull_request:
-    branches: [main]
+    branches: [main, codex/windows-0173-managed-lifecycle]
 
 permissions:
   contents: read
@@ -112,8 +112,26 @@ jobs:
           python -m unittest
           tests.test_clean_install_lifecycle
           tests.test_lifecycle_timeouts
+          tests.test_runtime_compatibility
+          tests.test_native_failure_diagnostics
           tests.test_candidate_integrity
           tests.test_verification_project_roots -v
+      - name: Windows Code Mode host smoke with Codex CLI 0.173.0
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $runtimeRoot = Join-Path $env:RUNNER_TEMP 'cek-codex-0.173.0'
+          npm.cmd install --prefix $runtimeRoot --ignore-scripts --no-audit --no-fund --registry https://registry.npmjs.org @openai/codex@0.173.0-win32-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $codex = Join-Path $runtimeRoot 'node_modules/@openai/codex/vendor/x86_64-pc-windows-msvc/bin/codex.exe'
+          $report = python -B -m scripts.acceptance.native_host_probe --codex $codex
+          $probeExit = $LASTEXITCODE
+          $report | Write-Output
+          if ($probeExit -ne 0) { exit $probeExit }
+          $result = $report -join "`n" | ConvertFrom-Json
+          if ($result.runtimeVersion -ne '0.173.0' -or $result.transport -ne 'grpc+stdio://') {
+            throw 'Expected the Codex 0.173.0 gRPC stdio host'
+          }
       - name: Windows deterministic eval grader contract
         shell: pwsh
         run: python -m unittest tests.test_eval_runner -v

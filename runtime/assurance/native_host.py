@@ -1,6 +1,6 @@
-"""Functional Code Mode V1 prerequisite probe, with no model or profile access.
+"""Functional Code Mode prerequisite probes with no model or profile access.
 
-Protocol: OpenAI Codex rust-v0.155.1 code-mode-protocol/src/host.
+Protocols: Codex 0.155.1 framed JSON and Codex 0.173.0 gRPC over stdio.
 This probes the real host and one bounded diagnostic tool, not Codex shell tools
 or product task success. Release digests are pinned, never supplied by the host.
 """
@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import stat
 import struct
 import subprocess
@@ -110,12 +111,27 @@ def resolve_host(executable: Path) -> Path:
     return executable.with_name("codex-code-mode-host.exe")
 
 
-def require_complete_package(executable: Path) -> str:
-    """Return the managed-install version after checking its exact Windows layout."""
+def _package_root(executable: Path) -> Path:
     executable = executable.absolute()
     if executable.name.casefold() != "codex.exe" or executable.parent.name.casefold() != "bin":
         raise NativeHostError("CODE_MODE_RUNTIME_COMPLETE_PACKAGE_REQUIRED")
-    root = executable.parent.parent
+    return executable.parent.parent
+
+
+def _verify_package_files(root: Path, files: dict[str, str]) -> None:
+    for relative, expected in files.items():
+        if relative == "bin/codex.exe":
+            continue
+        path = root / relative
+        _regular(path)
+        if _sha256(path) != expected:
+            raise NativeHostError("CODE_MODE_RUNTIME_PACKAGE_DIGEST")
+
+
+def require_complete_package(executable: Path) -> str:
+    """Return the managed-install version after checking its exact Windows layout."""
+    executable = executable.absolute()
+    root = _package_root(executable)
     _regular(executable)
     cli_digest = _sha256(executable)
     if cli_digest == PACKAGE_FILES["bin/codex.exe"]:
@@ -124,14 +140,14 @@ def require_complete_package(executable: Path) -> str:
         version, files = MANAGED_PLUGIN_VERSION, MANAGED_PLUGIN_PACKAGE_FILES
     else:
         raise NativeHostError("CODE_MODE_RUNTIME_PACKAGE_DIGEST")
-    for relative, expected in files.items():
-        if relative == "bin/codex.exe":
-            continue
-        path = root / relative
-        _regular(path)
-        if _sha256(path) != expected:
-            raise NativeHostError("CODE_MODE_RUNTIME_PACKAGE_DIGEST")
+    _verify_package_files(root, files)
     return version
+
+
+def _probe_environment(root: Path) -> dict[str, str]:
+    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if key in os.environ}
+    env["CODEX_HOME"] = str(root / "unused-profile")
+    return env
 
 
 def require_native_host(executable: Path, *, timeout_seconds: float = 10) -> dict:
@@ -139,32 +155,94 @@ def require_native_host(executable: Path, *, timeout_seconds: float = 10) -> dic
         raise NativeHostError("CODE_MODE_HOST_INVALID_TIMEOUT")
     started = time.monotonic()
     executable = executable.absolute()
-    host = resolve_host(executable)
-    _regular(host)
     _regular(executable)
     runtime_digest = _sha256(executable)
-    expected = HOSTS.get(runtime_digest)
-    if expected is None:
-        raise NativeHostError("CODE_MODE_RUNTIME_UNSUPPORTED")
+    if runtime_digest == MANAGED_PLUGIN_PACKAGE_FILES["bin/codex.exe"]:
+        _verify_package_files(_package_root(executable), MANAGED_PLUGIN_PACKAGE_FILES)
+        host = executable.with_name("codex-code-mode-host.exe")
+        expected = MANAGED_PLUGIN_PACKAGE_FILES["bin/codex-code-mode-host.exe"]
+        runtime_version, probe = MANAGED_PLUGIN_VERSION, probe_grpc_host
+    else:
+        host = resolve_host(executable)
+        _regular(host)
+        expected = HOSTS.get(runtime_digest)
+        if expected is None:
+            raise NativeHostError("CODE_MODE_RUNTIME_UNSUPPORTED")
+        runtime_version, probe = RUNTIME_VERSION, probe_host
     # Query only a digest-approved executable, with no personal configuration,
     # credential environment or account/profile access.
-    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if key in os.environ}
     try:
+        remaining = timeout_seconds - (time.monotonic() - started)
+        if remaining <= 0:
+            raise NativeHostError("CODE_MODE_HOST_TIMEOUT")
         with tempfile.TemporaryDirectory(prefix="cek-runtime-version-") as directory:
-            env["CODEX_HOME"] = str(Path(directory) / "unused-profile")
-            version = subprocess.run([str(executable), "--version"], cwd=directory, env=env,
-                                     capture_output=True, check=False, timeout=timeout_seconds)
+            version = subprocess.run([str(executable), "--version"], cwd=directory,
+                                     env=_probe_environment(Path(directory)), capture_output=True,
+                                     check=False, timeout=remaining)
     except subprocess.TimeoutExpired as error:
         raise NativeHostError("CODE_MODE_HOST_TIMEOUT") from error
     except OSError as error:
         raise NativeHostError("CODE_MODE_RUNTIME_VERSION_FAILED") from error
-    if version.returncode != 0 or version.stdout.strip() != f"codex-cli {RUNTIME_VERSION}".encode():
+    if version.returncode != 0 or version.stdout.strip() != f"codex-cli {runtime_version}".encode():
         raise NativeHostError("CODE_MODE_RUNTIME_VERSION_MISMATCH")
     remaining = timeout_seconds - (time.monotonic() - started)
     if remaining <= 0:
         raise NativeHostError("CODE_MODE_HOST_TIMEOUT")
-    result = probe_host(host, expected_sha256=expected, timeout_seconds=remaining)
-    return {**result, "runtimeVersion": RUNTIME_VERSION, "runtimeSHA256": runtime_digest}
+    result = probe(host, expected_sha256=expected, timeout_seconds=remaining)
+    return {**result, "runtimeVersion": runtime_version, "runtimeSHA256": runtime_digest}
+
+
+def probe_grpc_host(host: Path, *, expected_sha256: str, timeout_seconds: float) -> dict:
+    """Exercise only the fixed gRPC capability probe in a disposable directory."""
+    if not 0 < timeout_seconds <= 30:
+        raise NativeHostError("CODE_MODE_HOST_INVALID_TIMEOUT")
+    deadline = time.monotonic() + timeout_seconds
+    host = host.absolute()
+    _regular(host)
+    if _sha256(host) != expected_sha256:
+        raise NativeHostError("CODE_MODE_HOST_DIGEST")
+    node_name = "node.exe" if os.name == "nt" else "node"
+    node_paths = (Path(entry) / node_name for entry in os.get_exec_path() if Path(entry).is_absolute())
+    node = next((candidate for candidate in node_paths if candidate.is_file()), None)
+    if node is None:
+        raise NativeHostError("CODE_MODE_HOST_NODE_MISSING")
+    driver = Path(__file__).with_name("native_host_grpc.cjs")
+    _regular(driver)
+    with tempfile.TemporaryDirectory(prefix="cek-grpc-host-probe-") as directory:
+        root = Path(directory)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise NativeHostError("CODE_MODE_HOST_TIMEOUT")
+        # Let the driver stop and reap the host before terminating the driver.
+        probe_ms = max(1, int((remaining - 0.5) * 1000))
+        try:
+            result = subprocess.run([str(node), str(driver), str(host), str(probe_ms)],
+                                    cwd=root, env=_probe_environment(root), capture_output=True,
+                                    check=False, timeout=remaining)
+        except subprocess.TimeoutExpired as error:
+            raise NativeHostError("CODE_MODE_HOST_TIMEOUT") from error
+        except OSError as error:
+            raise NativeHostError("CODE_MODE_HOST_START_FAILED") from error
+        if result.returncode != 0:
+            reason = result.stderr.strip()
+            if re.fullmatch(rb"CODE_MODE_HOST_[A-Z_]{1,64}", reason):
+                raise NativeHostError(reason.decode("ascii"))
+            raise NativeHostError("CODE_MODE_HOST_PROTOCOL_FAILED")
+        canary = root / "canary.txt"
+        if result.stdout.strip() != b"PASS" or not canary.is_file():
+            raise NativeHostError("CODE_MODE_HOST_ARTIFACT_FAILED")
+        _regular(canary)
+        if canary.stat().st_size != len(CANARY) or canary.read_bytes() != CANARY:
+            raise NativeHostError("CODE_MODE_HOST_ARTIFACT_FAILED")
+    _regular(host)
+    if _sha256(host) != expected_sha256:
+        raise NativeHostError("CODE_MODE_HOST_CHANGED")
+    return {
+        "transport": "grpc+stdio://", "hostSHA256": expected_sha256, "protocolVersion": 1,
+        "evaluation": "PASS", "toolInvocation": "PASS", "artifactVerification": "PASS",
+        "cleanShutdown": "PASS", "toolCalls": 1, "artifactSHA256": hashlib.sha256(CANARY).hexdigest(),
+        "modelInvoked": False, "scope": "NATIVE_HOST_AND_BOUNDED_DIAGNOSTIC_DELEGATE_NOT_CODEX_SHELL_OR_PRODUCT_E2E",
+    }
 
 
 def probe_host(host: Path, *, expected_sha256: str, timeout_seconds: float = 10) -> dict:
@@ -181,8 +259,7 @@ def probe_host(host: Path, *, expected_sha256: str, timeout_seconds: float = 10)
     with tempfile.TemporaryDirectory(prefix="cek-native-host-probe-") as tmp:
         root = Path(tmp)
         # No inherited CODEX_HOME, tokens, proxy settings or OTEL configuration.
-        env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if key in os.environ}
-        env["CODEX_HOME"] = str(root / "unused-profile")
+        env = _probe_environment(root)
         try:
             process = subprocess.Popen([str(host), "--listen", "stdio"], cwd=root, env=env,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)

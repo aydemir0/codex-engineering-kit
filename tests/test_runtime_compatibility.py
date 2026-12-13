@@ -36,7 +36,7 @@ class RuntimeCompatibilityTests(unittest.TestCase):
         self.assertEqual(native_host.RUNTIME_VERSION, "0.155.1")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         install = (ROOT / "docs/install.md").read_text(encoding="utf-8")
-        self.assertIn("0.155.1 for Code Mode", readme)
+        self.assertIn("0.173.0 Code Mode preflight", readme)
         self.assertIn("0.173.0 for managed plugin and reviewer operations", install)
         for text in (readme, install):
             for line in text.splitlines():
@@ -189,7 +189,7 @@ class RuntimeCompatibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(native_host.NativeHostError, "COMPLETE_PACKAGE_REQUIRED"):
             native_host.require_complete_package(self.root / "codex.cmd")
 
-    def test_managed_plugin_layout_does_not_enter_legacy_code_mode(self):
+    def test_modern_layout_routes_only_to_grpc_after_verification(self):
         package = self.root / "current-package"
         hashes = {}
         for relative in native_host.MANAGED_PLUGIN_PACKAGE_FILES:
@@ -199,15 +199,64 @@ class RuntimeCompatibilityTests(unittest.TestCase):
             hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
         exe = package / "bin/codex.exe"
         with patch.dict(native_host.MANAGED_PLUGIN_PACKAGE_FILES, hashes, clear=True), \
-             patch.object(native_host.subprocess, "run") as invoke:
+             patch.object(native_host.subprocess, "run", return_value=self.version("codex-cli 0.173.0")) as invoke, \
+             patch.object(native_host, "probe_grpc_host", return_value={"transport": "grpc+stdio://"}) as grpc, \
+             patch.object(native_host, "probe_host") as legacy:
             self.assertEqual(cek_lifecycle.preflight_managed_runtime(exe), native_host.MANAGED_PLUGIN_VERSION)
-            with self.assertRaisesRegex(native_host.NativeHostError, "RUNTIME_UNSUPPORTED"):
-                native_host.require_native_host(exe)
+            self.assertEqual(invoke.call_count, 0)
+            result = native_host.require_native_host(exe)
+            self.assertEqual(result["runtimeVersion"], "0.173.0")
+            self.assertEqual(result["transport"], "grpc+stdio://")
+            invoke.assert_called_once()
+            grpc.assert_called_once()
+            self.assertEqual(grpc.call_args.args, (exe.with_name("codex-code-mode-host.exe"),))
+            self.assertEqual(grpc.call_args.kwargs["expected_sha256"], hashes["bin/codex-code-mode-host.exe"])
+            legacy.assert_not_called()
 
             (package / "codex-package.json").write_bytes(b"changed manifest")
             with self.assertRaisesRegex(native_host.NativeHostError, "PACKAGE_DIGEST"):
-                cek_lifecycle.preflight_managed_runtime(exe)
-            invoke.assert_not_called()
+                native_host.require_native_host(exe)
+            invoke.assert_called_once()
+            grpc.assert_called_once()
+
+    def test_grpc_probe_uses_disposable_environment_and_checks_canary(self):
+        node = self.root / ("node.exe" if native_host.os.name == "nt" else "node")
+        node.touch()
+
+        def run(command, **options):
+            self.assertEqual(command[0], str(node))
+            self.assertEqual(Path(command[1]).name, "native_host_grpc.cjs")
+            self.assertNotIn("NODE_OPTIONS", options["env"])
+            self.assertNotIn("OPENAI_API_KEY", options["env"])
+            cwd = options["cwd"]
+            self.assertEqual(options["env"]["CODEX_HOME"], str(cwd / "unused-profile"))
+            (cwd / "canary.txt").write_bytes(native_host.CANARY)
+            return subprocess.CompletedProcess(command, 0, b"PASS\n", b"")
+
+        with patch.object(native_host.os, "get_exec_path", return_value=[str(self.root)]), \
+             patch.dict(native_host.os.environ, {"NODE_OPTIONS": "hostile", "OPENAI_API_KEY": "fixture"}), \
+             patch.object(native_host.subprocess, "run", side_effect=run):
+            result = native_host.probe_grpc_host(self.host, expected_sha256=self.host_sha, timeout_seconds=5)
+        self.assertEqual(result["cleanShutdown"], "PASS")
+        self.assertFalse(result["modelInvoked"])
+
+    def test_grpc_probe_reports_timeout_without_accepting_evidence(self):
+        node = self.root / ("node.exe" if native_host.os.name == "nt" else "node")
+        node.touch()
+        timed_out = subprocess.CompletedProcess([], 1, b"", b"CODE_MODE_HOST_TIMEOUT\n")
+        with patch.object(native_host.os, "get_exec_path", return_value=[str(self.root)]), \
+             patch.object(native_host.subprocess, "run", return_value=timed_out), \
+             self.assertRaisesRegex(native_host.NativeHostError, "CODE_MODE_HOST_TIMEOUT"):
+            native_host.probe_grpc_host(self.host, expected_sha256=self.host_sha, timeout_seconds=5)
+
+    def test_grpc_probe_rejects_success_output_without_canary(self):
+        node = self.root / ("node.exe" if native_host.os.name == "nt" else "node")
+        node.touch()
+        false_success = subprocess.CompletedProcess([], 0, b"PASS\n", b"")
+        with patch.object(native_host.os, "get_exec_path", return_value=[str(self.root)]), \
+             patch.object(native_host.subprocess, "run", return_value=false_success), \
+             self.assertRaisesRegex(native_host.NativeHostError, "CODE_MODE_HOST_ARTIFACT_FAILED"):
+            native_host.probe_grpc_host(self.host, expected_sha256=self.host_sha, timeout_seconds=5)
 
 
 if __name__ == "__main__":

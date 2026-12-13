@@ -9,6 +9,15 @@ from runtime.diagnostics.native_failure import diagnose, validate_result, Native
 from runtime.workflow.native import run_native
 
 class NativeFailureTests(unittest.TestCase):
+    def test_verified_modern_runtime_selects_code_mode_and_managed_worktree(self):
+        response = subprocess.CompletedProcess([], 0, b'{"type":"turn.completed"}\n', b"")
+        with tempfile.TemporaryDirectory() as d, \
+             patch("runtime.workflow.native.require_native_host", return_value={"runtimeVersion": "0.173.0"}), \
+             patch("runtime.workflow.native.subprocess.run", return_value=response) as execute:
+            run_native(Path(sys.executable), "local", Path(d), {}, timeout_seconds=3)
+        self.assertEqual(execute.call_args.args[0][1:7],
+                         ["exec", "--enable", "code_mode", "--worktree", "--approve-for-me", "--json"])
+
     def test_distinct_classes_and_safe_operator_guidance(self):
         examples={'PLUGIN_DISCOVERY_FAILED':'PLUGIN_DISCOVERY_FAILED','CODE_MODE_HOST_MISSING':'HOST_UNAVAILABLE','CODE_MODE_HOST_OPERATION_FAILED':'TOOL_INVOCATION_FAILED','Permission denied':'PERMISSION_DENIED','Method invocation is supported only on core types in this language mode':'POWERSHELL_CLM_RESTRICTION','CODE_MODE_HOST_INVALID_JSON':'MALFORMED_RESPONSE','CODE_MODE_HOST_TIMEOUT':'TIMEOUT','CODE_MODE_HOST_ARTIFACT_FAILED':'ARTIFACT_VERIFICATION_FAILED'}
         for reason,code in examples.items():

@@ -2,7 +2,7 @@
 
 The Windows x64 managed plugin and project-local reviewer lifecycle supports
 the verified Codex CLI **0.173.0 npm layout** and the complete **0.155.1**
-package. The latter remains the supported runtime for CEK Code Mode workflows.
+package. Both layouts have version-specific Code Mode host preflights.
 `release_contracts/compatibility.json:currentProductRuntime` records the
 0.155.1 archive, CLI and host digests alongside the historical model-driven
 acceptance result. See [install.md](../install.md) for the executable paths.
@@ -18,11 +18,23 @@ project-owned files. It ran from PowerShell 7.7.0 on Windows x64.
 The same version exposed all eight shipped CEK skills via a local prompt-input
 preview. Reviewer provisioning and skill discovery did not require a model call.
 
-The 0.173.0 host uses gRPC over stdio. A separate diagnostic opened a session,
-evaluated JavaScript, completed one fixed tool callback and closed the
-session without an authenticated profile or a model call. CEK's packaged
-host probe and native workflow runner remain pinned to the validated
-0.155.1 protocol and digest.
+The packaged CEK probe for the 0.173.0 host uses gRPC over stdio with Node.js
+22 or later. It checks the exact runtime layout, opens a bounded session,
+evaluates JavaScript, verifies one fixed tool callback and its canary, and
+requires the host to exit cleanly. The native runner selects the 0.173.0
+Code Mode flag after that probe passes. Windows CI installs the exact Windows
+x64 npm package and runs this same probe without an account or model call.
+
+### Authenticated Windows task smoke
+
+On December 12, 2026, a local PowerShell run on Windows x64 completed one
+authenticated Code Mode task with Codex CLI 0.173.0 and CEK source commit
+`4c58b39098fc956f062674d7683ac90f7725aaff`. The model used Code Mode's shell
+delegate and fixed a divide-by-zero bug in a disposable Git worktree. An
+independent run passed both tests, covering the expected `ValueError` and
+normal division. The worktree diff contained only `src/calculator.py`, and
+the original fixture repository stayed clean. Model-driven reviewer behavior
+and other tasks are outside the scope of this smoke result.
 
 ## 0.155.1 runtime history
 
