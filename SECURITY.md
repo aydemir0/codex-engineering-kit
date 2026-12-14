@@ -5,7 +5,7 @@ Codex Engineering Kit modifies local Codex/plugin or skill state, can execute bo
 ## Supported versions
 
 Security fixes target the latest release and the current `main` branch.
-[v1.1.0-beta.2](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2) is the recommended pre-release track once published. Its security evidence applies to the documented configuration and checks in the [beta release notes](docs/release/v1.1-beta.2.md). The older beta.1 tag is unchanged and does not contain the benchmark retirement.
+[v1.1.0-beta.3](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.3) is the Windows release candidate. The [beta.3 release notes](docs/release/v1.1-beta.3.md) define its verification scope. Use the versioned instructions for any published beta.
 
 ## Reporting a vulnerability
 

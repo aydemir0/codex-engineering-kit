@@ -2,7 +2,7 @@
 
 > Evidence-bound engineering workflows for OpenAI Codex: native plugin packaging, focused skills and subagents, lifecycle guardrails, verification, evals, state/compaction, and release contracts.
 
-**Status:** v1.1.0-beta.2 pre-release track ([GitHub Release](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2)). Use only the published release and its recorded source commit. CEK is an independent community project.
+**Status:** v1.1.0-beta.3 release candidate ([release page](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.3)). The published [v1.1.0-beta.2](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.2) remains available with its own instructions. Test a public beta at the exact source commit recorded on its release page. CEK is an independent community project.
 
 Codex Engineering Kit (CEK) is an independent engineering toolkit for Codex. It turns planning, architecture, debugging, review, testing, security, performance work, and release readiness into explicit, inspectable contracts.
 
@@ -11,9 +11,8 @@ CEK is **not an official OpenAI or Anthropic project**. No endorsement is implie
 ## Try the Windows beta
 
 Start with the [user quickstart](docs/quickstart.md), [troubleshooting](docs/troubleshooting.md),
-[beta release notes](docs/release/v1.1-beta.2.md), and [external tester guide](docs/beta-tester-guide.md). The verified native configuration uses
-Windows x64 and the complete official Codex CLI 0.155.1 package. The quickstart requires
-PowerShell 7+, Python 3.11+ and Git.
+[beta release notes](docs/release/v1.1-beta.3.md), and [external tester guide](docs/beta-tester-guide.md). The beta.3 Windows x64 setup uses the pinned Codex CLI 0.173.0 npm package,
+PowerShell 7+, Python 3.11+, Node.js 22+ with npm, and Git.
 Installation and the local integrity demo require no login. A model task requires
 your separately authorized Codex login; CEK never transfers credentials.
 
