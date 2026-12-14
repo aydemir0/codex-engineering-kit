@@ -4,7 +4,7 @@ about: Report CEK first-use experience, including successful, failed or blocked 
 title: "[Beta feedback] "
 ---
 
-Please follow the [external tester guide](https://github.com/aydemir0/codex-engineering-kit/blob/main/docs/beta-tester-guide.md) for the release you are testing. Participation is voluntary. Report only what you personally observed; incomplete and negative results are valuable.
+Open the tester guide from the exact [release tag](https://github.com/aydemir0/codex-engineering-kit/releases) you are testing. Participation is voluntary. Report your own observations, including incomplete and negative results.
 
 **Privacy:** This issue is public. Do not include credentials, auth files, environment dumps, private paths or source code, personal identifiers, raw prompts or session logs. Use sanitized error classes/messages and synthetic reproductions. Report suspected vulnerabilities privately using [SECURITY.md](https://github.com/aydemir0/codex-engineering-kit/blob/main/SECURITY.md).
 
@@ -16,6 +16,7 @@ Please follow the [external tester guide](https://github.com/aydemir0/codex-engi
 - Windows version/build and architecture:
 - PowerShell version:
 - Python version:
+- Node.js version, if required by this release:
 - Git version:
 - Codex CLI version and package source (no private URLs):
 - Track: A only / A + optional B / setup notes only

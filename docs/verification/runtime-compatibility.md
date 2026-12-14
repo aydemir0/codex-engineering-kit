@@ -58,6 +58,8 @@ Publisher provenance: [OpenAI release rust-v0.155.1](https://github.com/openai/c
 Use the complete `codex-package-x86_64-pc-windows-msvc.tar.gz`, not the similarly
 named single-executable archive. No global runtime or credentials need be changed.
 
+The [v1.1.0-beta.3](https://github.com/aydemir0/codex-engineering-kit/releases/tag/v1.1.0-beta.3) release candidate uses the 0.173.0 npm layout for its [Windows quickstart](../quickstart.md). Earlier model results retain their recorded source commits.
+
 ## Enforcement and evidence boundaries
 
 The 0.155.1 lifecycle path requires the native preflight and all six official

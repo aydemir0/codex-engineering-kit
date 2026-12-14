@@ -6,8 +6,9 @@ the [quickstart](quickstart.md) for the exact supported setup.
 
 | Symptom | Evidence to check | Supported next action |
 | --- | --- | --- |
-| `CODE_MODE_RUNTIME_UNSUPPORTED` or package digest failure | CLI/package version and the published archive/CLI/host hashes | Use the complete verified official 0.155.1 Windows x64 package. Do not approve new hashes or disable the guard. |
-| Missing host or incomplete package | `bin/codex.exe`, host, metadata, command runner, sandbox setup and rg | Extract the complete package to a new owned directory. A launcher or lone executable is insufficient. |
+| `CODE_MODE_RUNTIME_UNSUPPORTED` or package digest failure | CLI/package version and the published archive/CLI/host hashes | Use the exact verified package for your release. Beta.3 uses the 0.173.0 npm layout and beta.2 uses the complete 0.155.1 archive. |
+| Local marketplace add reports that --ref only applies to Git sources | Check for a hash character (#) in the exported source's full path | Choose a fresh workspace path without that character, then export the source there. |
+| Missing host or incomplete package | `bin/codex.exe`, host, metadata, command runner, sandbox setup and rg | Install or extract the complete pinned package into a new owned directory and select its actual bin/codex.exe. |
 | `CEK_SOURCE_PROFILE_OVERLAP` | Source and profile containment in either direction | Use a fresh public source checkout and a separate profile/runtime/task location. Preserve a legacy nested profile; do not migrate credentials or bypass the check. |
 | `CODEX_HOME ... path does not exist` | Selected isolated profile path | Create that new empty directory before CLI calls. Do not copy another profile. |
 | `Could not determine home directory` in a stripped helper environment | Normal Windows `USERPROFILE`/home variables | Use an ordinary authorized PowerShell environment. `CODEX_HOME` does not replace every OS home lookup. Do not inject credentials. |
