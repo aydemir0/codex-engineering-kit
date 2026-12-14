@@ -49,7 +49,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Installed ownership/content check failed.' }
 # Avoid a redundant, unbounded direct: & $CekCodex plugin list --json
 ```
 
-Managed lifecycle commands have a 120-second default per managed lifecycle CLI subprocess and `--codex-timeout-seconds`. If a CLI child stalls, preserve its isolated profile and user files; follow [timeout recovery](install.md#bounded-codex-lifecycle-operations). Do not retry with another profile or reinstall blindly.
+The historical beta.1 tag predates post-beta timeout hardening. Beta.2 includes the 120-second default per managed lifecycle CLI subprocess, which beta.3 retains along with `--codex-timeout-seconds`. If a CLI child stalls, preserve its isolated profile and user files and follow [timeout recovery](install.md#bounded-codex-lifecycle-operations).
 
 Expect CEK `1.1.0-beta.3` and eight shipped skill files. Installation,
 plugin enumeration and skill preview are different from actual skill execution.
