@@ -32,6 +32,10 @@ in the observed session, in addition to CEK's eight. It is not complete skill
 isolation. No account plugins or global skills were changed. Model interruption
 recovery, costs and general reliability are not established by this run.
 
+## Use CEK in Antigravity
+
+The [Antigravity integration guide](docs/antigravity.md) shows how to build and install CEK Workflows locally. It bundles the shared verifier with commands for planning and review.
+
 ## Release evidence first
 
 The retained v1.0 evidence separates four kinds of statements; the beta keeps those historical runtime scopes:
