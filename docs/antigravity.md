@@ -33,3 +33,10 @@ python -B scripts/package_antigravity.py --output (Join-Path $project '.agents\p
 Open that folder as a project in the Antigravity App. In a new conversation, type `/cek` to check that all three commands appear under **CEK Workflows**.
 
 This package covers the Antigravity planning, verification and review workflow. Codex-specific lifecycle hooks and Code Mode have their own compatibility records.
+
+## Known limits
+
+- The rule and skills are guidance that Antigravity loads into a conversation. The package has no blocking hook, so it does not enforce verification on every edit.
+- Setup and live `/cek-plan` and `/cek-review` runs were observed with Antigravity CLI 1.5.23 on Windows. The packaged verifier was run directly; a complete model-driven `/cek-verify` run has not been recorded.
+- The verifier writes its latest report to `.codex-kit/verification/latest.json` in the verified project. Add `.codex-kit/` to that project's `.gitignore`.
+- In a single-project installation, the plugin files count as part of the verified candidate. Updating the plugin changes the candidate digest.
