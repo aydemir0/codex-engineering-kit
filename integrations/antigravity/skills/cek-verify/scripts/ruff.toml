@@ -1,0 +1,3 @@
+# Bundled tooling: keep a host project's lint gate on its own files when
+# the plugin is installed inside that project.
+exclude = ["*"]

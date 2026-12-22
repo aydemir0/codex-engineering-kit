@@ -1,0 +1,19 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "cek-workflows",
+  "displayName": "CEK Workflows",
+  "version": "0.1.0",
+  "description": "Evidence-based planning, verification, and review for coding projects.",
+  "author": {
+    "name": "aydemir0",
+    "url": "https://github.com/aydemir0"
+  },
+  "repository": "https://github.com/aydemir0/codex-engineering-kit",
+  "license": "MIT",
+  "keywords": ["engineering", "review", "testing", "verification"],
+  "suggestedPrompts": [
+    "/cek-plan Plan the next change in this project",
+    "/cek-verify Verify the current candidate",
+    "/cek-review Review the current change"
+  ]
+}
